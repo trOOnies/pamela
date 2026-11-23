@@ -677,6 +677,28 @@ MIGRATIONS: list[str] = [
     ALTER TABLE saved_meals ADD COLUMN place TEXT NOT NULL DEFAULT 'both'
         CHECK (place IN ('home', 'out', 'both'));
     """,
+    # 34: vitamin B12, vitamin D and caffeine per log entry, from its food like the
+    # macros (NULL while the food's value isn't known, and for quick adds), so History
+    # can add them up; entries already logged get them from their food. Ailments (a
+    # comma-separated list of keys, like the feelings) in the daily check-in.
+    """
+    ALTER TABLE food_entries ADD COLUMN b12_ug REAL;
+    ALTER TABLE food_entries ADD COLUMN vit_d_ug REAL;
+    ALTER TABLE food_entries ADD COLUMN caffeine_mg REAL;
+    UPDATE food_entries SET
+        b12_ug = (SELECT f.b12_ug * food_entries.quantity / f.basis_qty
+                    FROM foods f WHERE f.id = food_entries.food_id),
+        vit_d_ug = (SELECT f.vit_d_ug * food_entries.quantity / f.basis_qty
+                      FROM foods f WHERE f.id = food_entries.food_id),
+        caffeine_mg = (SELECT f.caffeine_mg * food_entries.quantity / f.basis_qty
+                         FROM foods f WHERE f.id = food_entries.food_id)
+     WHERE food_id IS NOT NULL AND quantity IS NOT NULL;
+    ALTER TABLE day_metrics ADD COLUMN ailments TEXT NOT NULL DEFAULT '';
+    """,
+    # 35: an optional date of birth in the profile, for the age.
+    """
+    ALTER TABLE profile ADD COLUMN birth_date TEXT;   -- YYYY-MM-DD, NULL = not given
+    """,
 ]
 
 # Shown for an exercise type without an emoji of its own.
@@ -795,6 +817,8 @@ def import_config_targets(conn: sqlite3.Connection, targets: Mapping[str, float]
     if conn.execute("SELECT 1 FROM meta WHERE key = ?", (CONFIG_TARGETS_IMPORTED,)).fetchone():
         return False
     for key, (_label, _unit, top) in TARGETS.items():
+        if key not in targets:
+            continue  # added after the move: never in the config file
         value = max(1, round(targets[key]))
         if top is not None:
             value = min(value, top)
@@ -805,6 +829,32 @@ def import_config_targets(conn: sqlite3.Connection, targets: Mapping[str, float]
     conn.execute(
         "INSERT INTO meta (key, value) VALUES (?, datetime('now'))", (CONFIG_TARGETS_IMPORTED,)
     )
+    return True
+
+
+MICRO_TARGETS_SET = "micro_targets_set"
+
+
+def set_micro_targets(conn: sqlite3.Connection, weight_kg: float) -> bool:
+    """One-time starting values for the vitamin B12, vitamin D and caffeine targets,
+    for the user's body weight and age, if their date of birth is in the profile (see
+    ``tracking.micro_targets``), as a single value for all history. A target that
+    already has a value keeps it. Returns False when this had already happened."""
+    import datetime as dt
+
+    from .tracking import age_on, micro_targets
+
+    if conn.execute("SELECT 1 FROM meta WHERE key = ?", (MICRO_TARGETS_SET,)).fetchone():
+        return False
+    born = conn.execute("SELECT birth_date FROM profile WHERE id = 1").fetchone()["birth_date"]
+    age = age_on(dt.date.fromisoformat(born), dt.date.today()) if born else None
+    for key, value in micro_targets(weight_kg, age).items():
+        conn.execute(
+            "INSERT INTO target_periods (key, start_day, value) SELECT ?, NULL, ? "
+            "WHERE NOT EXISTS (SELECT 1 FROM target_periods WHERE key = ?)",
+            (key, value, key),
+        )
+    conn.execute("INSERT INTO meta (key, value) VALUES (?, datetime('now'))", (MICRO_TARGETS_SET,))
     return True
 
 

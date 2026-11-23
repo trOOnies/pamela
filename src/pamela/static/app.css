@@ -34,6 +34,9 @@
   --c-sleep: light-dark(#5b6ee1, #7f8ef0);
   --c-weight: light-dark(#b0459a, #df7ac4);
   --c-bodyfat: light-dark(#6b8a1c, #a3c54b);
+  --c-b12: light-dark(#cf3d3d, #e86a6a);
+  --c-vitd: light-dark(#b38a00, #d9b43a);
+  --c-caffeine: light-dark(#8a5a2e, #c08d5e);
   /* diet tags: text on a soft fill, never color alone (always labeled) */
   --t-pescatarian: light-dark(#1b6496, #8cc4ef); --t-pescatarian-bg: light-dark(#dcebf6, #142b3d);
   --t-ovolactovegetarian: light-dark(#5c7012, #c2d77a); --t-ovolactovegetarian-bg: light-dark(#eaf0d2, #262e10);
@@ -180,6 +183,10 @@ main { padding: 20px 24px 24px; }
   /* steps, sleep & body | mood | feelings */
   .checkin-body { display: grid; gap: 0 40px; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); }
   .checkin-body .mini-label { margin-top: 0; }
+  /* ailments: a row of their own under the three columns */
+  .checkin-body .ailments-block { grid-column: 1 / -1; margin-top: 14px; }
+  .checkin-body .ailments-block .mini-label { margin-top: 0; }
+  .ailments.feelings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 40px; align-items: start; }
 }
 @media (max-width: 1399px) {
   .day-grid { grid-template-columns: minmax(0, 1fr); }
@@ -618,6 +625,7 @@ th[aria-sort] { color: var(--text); }
 .history-table .dow { width: 1%; padding-right: 4px; color: var(--text-2); }
 .history-table abbr { text-decoration: none; }
 .history-table tr.nodata td { color: var(--text-3); }
+.history-table td.ailments { font-size: .85rem; color: var(--text-2); min-width: 120px; }
 
 /* --- help view -------------------------------------------------------- */
 .help-layout { display: grid; gap: var(--gap); align-items: start; grid-template-columns: 250px minmax(0, 860px); }
@@ -1173,3 +1181,5 @@ tr.unpicked td[data-k] { color: var(--text-3); font-style: italic; }
 .help-pager .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .help-page-n { color: var(--text-3); font-size: .85rem; font-variant-numeric: tabular-nums; }
 .row-btn.all-left { display: block; margin: 3px 0 0 auto; font-size: .78rem; white-space: nowrap; }
+.ailments .feel-row { align-items: start; }
+.ailments .feel-group { padding-top: 5px; }

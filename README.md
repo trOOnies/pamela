@@ -46,7 +46,8 @@ included. Ctrl+C in the terminal still works too.
   *Saved meal* mode loads a saved meal as an editable draft that is only logged when you
   press *Log*; the log then shows it as one group (its foods under it, foldable) that can be
   deleted whole. The *Check-in* card holds daily steps, sleep, body weight (kg), body fat (%)
-  and mood (with feelings); *Notes* holds a few optional words on how the day went.
+  and mood (with feelings), plus any ailments (from food, activity or the weather: diarrhea,
+  sore muscles, shivers…); *Notes* holds a few optional words on how the day went.
   Calorie estimates for activities use the latest weight logged on or before that day.
   Activity types are grouped by category, recently used first.
   The top bar shows the weekday and the date (always `YYYY-MM-DD`); *Today* is highlighted
@@ -91,11 +92,13 @@ included. Ctrl+C in the terminal still works too.
   every food, and what's missing and how much; *+ Buy missing* puts that in the cart, and
   *Only what I can make now* filters the list.
 - **History**: daily kcal, protein, steps and sleep charts against your targets, body weight
-  and body fat line charts, averages, and a per-day table with mood and notes (click a day
+  and body fat line charts, vitamin B12 / vitamin D and caffeine charts (summed from the logged
+  foods that have a value), averages, and a per-day table with mood, ailments and notes (click a day
   to open it). Each chart has its own color.
 - **Settings** menu (*Targets* tab, with exercise types and reminders too, and *Global*, with
-  the profile, weight references and the Danger Zone): your profile (gender, default *Prefer not to say*, and height in cm, used
-  for BMI), daily targets (kcal, macros, steps, sleep), each either one value for all
+  the profile, weight references and the Danger Zone): your profile (gender, default *Prefer not to say*, height in cm, used
+  for BMI, and an optional date of birth, for your age), daily targets (kcal, macros, steps, sleep, vitamin B12, vitamin D and a caffeine limit; the
+  last three start at 4 µg, 15 µg and 400 mg, or 5.7 mg per kg under 70 kg), each either one value for all
   history or custom periods ("from this date on"), so past days keep the target they had.
   Going back to a single value resets the periods after a confirmation. Targets are positive
   whole numbers; sleep is at most 24 h. Also the exercise types (about 75 built in, with MET

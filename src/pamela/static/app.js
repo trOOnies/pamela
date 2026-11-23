@@ -20,9 +20,10 @@ const MICROS = [
 ];
 const MOOD_EMOJI = { 1: "😣", 2: "🙁", 3: "😐", 4: "🙂", 5: "😄" };
 const FEELING_GROUP_EMOJI = { Content: "😊", Driven: "⚡", Tense: "😬", Down: "🌧️", Drained: "🪫" };
+const AILMENT_GROUP_EMOJI = { Food: "🤢", Activity: "🦵", Climate: "🌡️" };
 // Meals named like the usual ones get an emoji (names come from info/config.toml).
 const MEAL_EMOJI = { breakfast: "🌅", lunch: "☀️", dinner: "🌙", supper: "🌙", snack: "🍪", snacks: "🍪", brunch: "🥐" };
-const TARGET_EMOJI = { kcal: "🔥", protein_g: "💪", carbs_g: "🍞", fat_g: "🥑", fiber_g: "🌾", steps: "👟", sleep_h: "😴" };
+const TARGET_EMOJI = { kcal: "🔥", protein_g: "💪", carbs_g: "🍞", fat_g: "🥑", fiber_g: "🌾", steps: "👟", sleep_h: "😴", b12_ug: "💊", vit_d_ug: "☀️", caffeine_mg: "☕" };
 const COPY = `<svg class="ico" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 4.5V4a1.5 1.5 0 0 0-1.5-1.5h-7A1.5 1.5 0 0 0 3 4v7a1.5 1.5 0 0 0 1.5 1.5H5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 const HEART = `<svg class="ico" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 16.8s-6.6-4-6.6-8.7A3.7 3.7 0 0 1 10 5.9a3.7 3.7 0 0 1 6.6 2.2c0 4.7-6.6 8.7-6.6 8.7z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 /** The heart that makes a food or a meal a favorite, and takes it off again. */
@@ -68,6 +69,7 @@ const state = {
   foodSort: null, // { key, dir: 1 | -1 }; null = the API's order (most used first)
   hideTags: prefGet("pamela-hide-tags") === "1",
   weightUnit: ["bmi", "fat"].includes(prefGet("pamela-weight-unit")) ? prefGet("pamela-weight-unit") : "kg",
+  vitamin: prefGet("pamela-vitamin") === "vit_d_ug" ? "vit_d_ug" : "b12_ug", // History's vitamins chart
   bodyRefs: null, // GET /body-references
   historyDays: null,
   editingFoodId: null,
@@ -1322,17 +1324,23 @@ function renderCheckin() {
         <span class="emoji" aria-hidden="true">${MOOD_EMOJI[md.key] ?? ""}</span><span class="lbl">${esc(md.label)}</span></button>`;
     })
     .join("");
+  $("#feelings").innerHTML = chipRows(state.vocab.feelings, m.feelings, "feeling", FEELING_GROUP_EMOJI);
+  $("#ailments").innerHTML = chipRows(state.vocab.ailments, m.ailments, "ailment", AILMENT_GROUP_EMOJI);
+}
+
+/** Toggle chips (feelings, ailments), one row per group. */
+function chipRows(choices, picked, attr, groupEmoji) {
   const groups = new Map();
-  for (const f of state.vocab.feelings) {
-    if (!groups.has(f.group)) groups.set(f.group, []);
-    groups.get(f.group).push(f);
+  for (const c of choices) {
+    if (!groups.has(c.group)) groups.set(c.group, []);
+    groups.get(c.group).push(c);
   }
-  $("#feelings").innerHTML = [...groups]
+  return [...groups]
     .map(
       ([group, list]) => `<div class="feel-row" role="group" aria-label="${esc(group)}">
-        <span class="feel-group"><span aria-hidden="true">${FEELING_GROUP_EMOJI[group] ?? ""}</span> ${esc(group)}</span>
+        <span class="feel-group"><span aria-hidden="true">${groupEmoji[group] ?? ""}</span> ${esc(group)}</span>
         <div class="chips">${list
-          .map((f) => `<button type="button" class="chip" data-feeling="${f.key}" aria-pressed="${m.feelings.includes(f.key)}">${esc(f.label)}</button>`)
+          .map((c) => `<button type="button" class="chip" data-${attr}="${c.key}" aria-pressed="${picked.includes(c.key)}">${esc(c.label)}</button>`)
           .join("")}</div>
       </div>`
     )
@@ -4100,8 +4108,11 @@ function renderProfile() {
   const form = $("#profile-form");
   form.elements.gender.value = p.gender;
   form.elements.height_cm.value = p.height_cm ?? "";
+  form.elements.birth_date.value = p.birth_date ?? "";
+  form.elements.birth_date.max = todayISO();
   const lw = p.last_weight;
   const rows = [
+    ["Age", p.age != null ? `${p.age} <small>born ${fmtDay(p.birth_date)}</small>` : `<span class="muted">no date of birth</span>`],
     ["Latest weight", lw ? `${fmt(lw.weight_kg, 1)} kg <small>on ${fmtDay(lw.day)}</small>` : `<span class="muted">none logged yet</span>`],
     ["Used for estimates", `${fmt(p.estimate_weight_kg, 1)} kg${lw ? "" : " <small>(from info/config.toml)</small>"}`],
   ];
@@ -4171,7 +4182,7 @@ async function submitProfile(ev) {
   ev.preventDefault();
   const v = formValues(ev.currentTarget);
   try {
-    state.profile = await api("PUT", "/profile", { gender: v.gender, height_cm: num(v.height_cm) });
+    state.profile = await api("PUT", "/profile", { gender: v.gender, height_cm: num(v.height_cm), birth_date: v.birth_date || null });
     state.bodyRefs = await api("GET", "/body-references"); // the defaults follow the gender
     renderProfile();
     renderRefsForm();
@@ -4791,8 +4802,9 @@ function renderHistory(days, baseline) {
   };
   // A gauge fills the tile up to value / target, and turns amber when an
   // overshoot counts (kcal, protein: more than 10% over).
-  const gauge = (value, target, overshoot = false) =>
-    value != null && target ? { pct: value / target, overshoot: overshoot && value > target * 1.1 } : null;
+  // A limit (caffeine) turns amber as soon as it's passed.
+  const gauge = (value, target, overshoot = false, limit = false) =>
+    value != null && target ? { pct: value / target, overshoot: (overshoot && value > target * 1.1) || (limit && value > target) } : null;
   const sleepAvgH = sleepAvg != null ? sleepAvg / 60 : null;
   const stepsAvg = avg("steps", withKey("steps", done));
   const weight = trend("weight_kg", " kg"), fat = trend("body_fat_pct", " %");
@@ -4809,14 +4821,26 @@ function renderHistory(days, baseline) {
     { k: "Latest body fat", v: lastOf("body_fat_pct") ? `${fmt(lastOf("body_fat_pct").body_fat_pct, 1)} %` : "–", t: fat },
     // mood runs from 1 (awful) to 5 (great): awful is an empty tile, great a full one
     { k: "Avg mood", v: moodAvg != null ? `${MOOD_EMOJI[Math.round(moodAvg)]}` : "–", s: moodAvg != null ? `${moodLabel(Math.round(moodAvg))} · ${fmt(moodAvg, 1)} / 5` : "", g: gauge(moodAvg != null ? moodAvg - 1 : null, 4) },
+    // over the finished logged days with a value: a food without one adds nothing
+    ...MICROS.map((mi) => {
+      const known = withKey(mi.key, logged.filter((d) => d.day !== today));
+      const v = avg(mi.key, known);
+      const limit = mi.key === "caffeine_mg";
+      const tgt = t[mi.key];
+      const over = known.length ? ` · ${known.length} day${known.length === 1 ? "" : "s"}` : "";
+      return { k: `Avg ${limit ? "caffeine" : mi.label.replace("Vitamin", "vitamin")}`, v: v != null ? `${fmt(v, v < 10 ? 1 : 0)} ${mi.unit}` : "–", s: `${tgt ? `${limit ? "max" : "of"} ${fmt(tgt)} ${mi.unit}` : ""}${over}`, g: gauge(v, tgt, false, limit), limit };
+    }),
+    { k: "Days with ailments", v: `${days.filter((d) => d.ailments.length).length}`, s: `of ${days.length}`, title: ailmentTally(days) },
   ];
   $("#history-tiles").innerHTML = tiles
-    .map(({ k, v, s = "", g, t: tr }) => {
+    .map(({ k, v, s = "", g, t: tr, limit, title: tip }) => {
       const note = tr ? `<small class="trend ${tr.cls}" aria-label="${esc(tr.title)}">${tr.text}</small>` : `<small>${s}</small>`;
       const body = `<div class="k" title="${esc(k)}">${k}</div><div class="v">${v} ${note}</div>`;
-      if (!g) return `<div class="tile"${tr ? ` title="${esc(tr.title)}"` : ""}>${body}</div>`;
+      const plain = tr?.title ?? tip;
+      if (!g) return `<div class="tile"${plain ? ` title="${esc(plain)}"` : ""}>${body}</div>`;
       const pct = Math.round(g.pct * 100);
-      const title = k === "Avg mood" ? "" : ` title="${pct}% of ${k.startsWith("Avg") ? "target" : "the period"}${g.overshoot ? ": more than 10% over" : ""}"`;
+      const over = !g.overshoot ? "" : limit ? ": over the limit" : ": more than 10% over";
+      const title = k === "Avg mood" ? "" : ` title="${pct}% of ${limit ? "the limit" : k.startsWith("Avg") ? "target" : "the period"}${over}"`;
       return `<div class="tile gauge${g.overshoot ? " overshoot" : ""}" style="--fill:${Math.min(100, Math.max(0, pct))}%"${title}>${body}</div>`;
     })
     .join("");
@@ -4827,11 +4851,13 @@ function renderHistory(days, baseline) {
   barChart($("#chart-sleep"), days, "sleep_h", "h", 1);
   renderWeight();
   splitChart($("#chart-split"), days);
+  renderVitamin();
+  barChart($("#chart-caffeine"), days, "caffeine_mg", "mg", 0, { limit: true });
 
   $("#history-body").innerHTML = days
     .toReversed()
     .map(
-      (d) => `<tr class="${d.entry_count || d.active_min || d.has_note || ["steps", "sleep_min", "mood", "weight_kg", "body_fat_pct"].some((k) => d[k] != null) ? "" : "nodata"}">
+      (d) => `<tr class="${d.entry_count || d.active_min || d.has_note || d.ailments.length || ["steps", "sleep_min", "mood", "weight_kg", "body_fat_pct"].some((k) => d[k] != null) ? "" : "nodata"}">
       <td class="dow">${weekdayShort.format(parseISO(d.day))}</td>
       <td><a href="#/day/${d.day}">${fmtDay(d.day)}</a>${d.has_note ? `<span class="note-flag" title="Has a note">📝</span>` : ""}</td>
       <td class="n">${fmt(d.kcal)}</td>
@@ -4839,10 +4865,41 @@ function renderHistory(days, baseline) {
       <td class="n">${fmt(d.burned_kcal)}</td><td class="n">${fmt(d.active_min)}</td>
       <td class="n"${d.steps_estimated ? ' title="Estimated from the day\'s walks and runs"' : ""}>${d.steps_estimated ? "~" : ""}${fmt(d.steps)}</td><td class="n">${fmtSleep(d.sleep_min)}</td>
       <td class="n">${d.weight_kg != null ? fmt(d.weight_kg, 1) : "–"}</td><td class="n">${d.body_fat_pct != null ? `${fmt(d.body_fat_pct, 1)} %` : "–"}</td>
+      ${MICROS.map((mi) => `<td class="n"${microGap(d, mi.key) ? ` title="${esc(microGap(d, mi.key))}"` : ""}>${d[mi.key] == null ? "–" : fmt(d[mi.key], d[mi.key] < 10 ? 1 : 0)}</td>`).join("")}
       <td>${d.mood != null ? `<span title="${esc(moodLabel(d.mood))}">${MOOD_EMOJI[d.mood]} ${esc(moodLabel(d.mood))}</span>` : ""}</td>
+      <td class="ailments">${esc(d.ailments.map(ailmentLabel).join(", "))}</td>
     </tr>`
     )
     .join("");
+}
+
+function ailmentLabel(key) {
+  return state.vocab.ailments.find((a) => a.key === key)?.label ?? key;
+}
+
+/** "Diarrhea ×2, Shivers ×1": how often each ailment came up in the period. */
+function ailmentTally(days) {
+  const n = new Map();
+  for (const d of days) for (const a of d.ailments) n.set(a, (n.get(a) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).map(([a, c]) => `${ailmentLabel(a)} ×${c}`).join(", ");
+}
+
+/** "2 of 5 foods logged have no value for it": a day's B12 / D / caffeine may be short. */
+function microGap(d, key) {
+  const gap = d.micros_unknown?.[key] ?? 0;
+  if (!gap) return "";
+  return `${gap} of ${d.entry_count} food${d.entry_count === 1 ? "" : "s"} logged ${gap === 1 ? "has" : "have"} no value for it yet: the total may be short`;
+}
+
+/** The vitamins chart, for B12 or vitamin D. */
+function renderVitamin() {
+  const days = state.historyDays;
+  if (!days) return;
+  const mi = MICROS.find((x) => x.key === state.vitamin);
+  $(`input[name="vitamin"][value="${mi.key}"]`).checked = true;
+  $("#vitamin-h").textContent = `${mi.label} (${mi.unit})`;
+  $(".vitamin-card").style.setProperty("--series", mi.key === "b12_ug" ? "var(--c-b12)" : "var(--c-vitd)");
+  barChart($("#chart-vitamin"), days, mi.key, mi.unit, 1);
 }
 
 /** Height in meters, or null when it isn't set (no BMI then). */
@@ -4918,8 +4975,8 @@ const chartData = new WeakMap();
  * Single-series bar chart with per-bar hover tooltip. The dashed target line is
  * each day's target (same key), so it steps where a target period changes.
  */
-function barChart(el, days, key, unit, digits = 0) {
-  chartData.set(el, { days, key, unit, digits, line: false });
+function barChart(el, days, key, unit, digits = 0, { limit = false } = {}) {
+  chartData.set(el, { days, key, unit, digits, line: false, limit });
   drawChart(el);
 }
 
@@ -4950,7 +5007,8 @@ function drawChart(el) {
   const spec = chartData.get(el);
   if (!spec) return;
   if (spec.split) return drawSplitChart(el, spec.days);
-  const { days, key, unit, digits, line } = spec;
+  const { days, key, unit, digits, line, limit } = spec;
+  const tname = limit ? "limit" : "target";
   const tgt = (d) => d.targets?.[key] ?? null;
   const W = el.clientWidth, H = el.clientHeight;
   if (!W || !H) return;
@@ -5020,7 +5078,7 @@ function drawChart(el) {
   if (path) {
     s += `<path class="target" fill="none" d="${path}"/>`;
     const last = tgt(days[days.length - 1]);
-    if (last != null) s += `<text class="target-lbl" x="${W - m.right}" y="${y(last) - 5}" text-anchor="end">target ${fmt(last, digits)}</text>`;
+    if (last != null) s += `<text class="target-lbl" x="${W - m.right}" y="${y(last) - 5}" text-anchor="end">${tname} ${fmt(last, digits)}</text>`;
   }
   if (!days.some((d) => d[key] != null && d[key] !== 0)) {
     s += `<text class="empty-msg" x="${m.left + iw / 2}" y="${m.top + ih / 2}" text-anchor="middle">No data in this range</text>`;
@@ -5043,7 +5101,8 @@ function drawChart(el) {
     $(`.bar[data-i="${i}"], .dot[data-i="${i}"]`, svg)?.classList.add("hot");
     const v = d[key];
     const target = tgt(d);
-    tip.innerHTML = `<b>${fmtDayWd(d.day)}</b>${fmt(v, digits)} ${unit}${target && v != null ? ` · ${fmt((v / target) * 100)}% of target ${fmt(target, digits)}` : ""}`;
+    const gap = d.micros_unknown && key in d.micros_unknown ? microGap(d, key) : "";
+    tip.innerHTML = `<b>${fmtDayWd(d.day)}</b>${fmt(v, digits)} ${unit}${target && v != null ? ` · ${fmt((v / target) * 100)}% of ${tname} ${fmt(target, digits)}` : ""}${gap ? `<br><small>${esc(gap)}</small>` : ""}`;
     tip.hidden = false;
     const tw = tip.offsetWidth;
     tip.style.left = `${Math.min(e.clientX + 12, window.innerWidth - tw - 8)}px`;
@@ -5179,6 +5238,7 @@ function renderHelp() {
           : `${fmtQty(profile.weight_kg)} kg, from <code>info/config.toml</code> until you log a weigh-in`
       }</dd>
       <dt>📏 Height</dt><dd>${state.profile.height_cm != null ? `${fmt(state.profile.height_cm, 1)} cm` : "not set"}, in <a href="#/settings">Settings</a></dd>
+      <dt>🎂 Age</dt><dd>${state.profile.age != null ? `${state.profile.age}` : "no date of birth"}, in <a href="#/settings">Settings</a></dd>
       <dt>🍽️ Meals</dt><dd>${meals.names.map(esc).join(", ")}</dd>
       <dt>🏃 Exercise types</dt><dd>${state.activityTypes.length}, in <a href="#/settings">Settings</a></dd>
     </dl>
@@ -5314,7 +5374,7 @@ async function clearDay() {
   const parts = [];
   if (d.entries.length) parts.push(`${d.entries.length} food entr${d.entries.length === 1 ? "y" : "ies"}`);
   if (d.activities.length) parts.push(`${d.activities.length} activit${d.activities.length === 1 ? "y" : "ies"}`);
-  if (["steps", "sleep_min", "mood", "weight_kg", "body_fat_pct"].some((k) => m[k] != null) || m.feelings?.length) parts.push("the check-in");
+  if (["steps", "sleep_min", "mood", "weight_kg", "body_fat_pct"].some((k) => m[k] != null) || m.feelings?.length || m.ailments?.length) parts.push("the check-in");
   if (d.note || $("#notes-input").value.trim()) parts.push("the note");
   if (!parts.length) return toast("Nothing is logged on this day");
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
@@ -5621,14 +5681,16 @@ function wire() {
     const mood = Number(b.dataset.mood);
     saveCheckin({ mood: state.dayData.metrics.mood === mood ? null : mood }); // click again to clear
   });
-  $("#feelings").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-feeling]");
-    if (!b) return;
-    const cur = new Set(state.dayData.metrics.feelings);
-    if (cur.has(b.dataset.feeling)) cur.delete(b.dataset.feeling);
-    else cur.add(b.dataset.feeling);
-    saveCheckin({ feelings: [...cur] });
-  });
+  for (const [box, attr, key] of [["#feelings", "feeling", "feelings"], ["#ailments", "ailment", "ailments"]]) {
+    $(box).addEventListener("click", (e) => {
+      const b = e.target.closest(`[data-${attr}]`);
+      if (!b) return;
+      const cur = new Set(state.dayData.metrics[key]);
+      if (cur.has(b.dataset[attr])) cur.delete(b.dataset[attr]);
+      else cur.add(b.dataset[attr]);
+      saveCheckin({ [key]: [...cur] });
+    });
+  }
 
   // notes
   $("#notes-input").addEventListener("input", noteTyped);
@@ -6041,6 +6103,13 @@ function wire() {
       renderWeight();
     });
   }
+  for (const r of $$('input[name="vitamin"]')) {
+    r.addEventListener("change", () => {
+      state.vitamin = r.value;
+      prefSet("pamela-vitamin", r.value);
+      renderVitamin();
+    });
+  }
   for (const r of $$('input[name="range"]')) {
     r.addEventListener("change", () => {
       state.historyRange = Number(r.value);
@@ -6048,7 +6117,7 @@ function wire() {
     });
   }
   const ro = new ResizeObserver((entries) => entries.forEach((en) => drawChart(en.target)));
-  for (const id of ["#chart-kcal", "#chart-protein", "#chart-steps", "#chart-sleep", "#chart-weight", "#chart-split"]) {
+  for (const id of ["#chart-kcal", "#chart-protein", "#chart-steps", "#chart-sleep", "#chart-weight", "#chart-split", "#chart-vitamin", "#chart-caffeine"]) {
     ro.observe($(id));
   }
 

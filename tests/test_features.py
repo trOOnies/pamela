@@ -426,6 +426,7 @@ def test_day_metrics_roundtrip(client):
         "feelings": [],
         "weight_kg": None,
         "body_fat_pct": None,
+        "ailments": [],
     }
     r = client.put(
         f"/api/days/{DAY}/metrics",
@@ -443,6 +444,7 @@ def test_day_metrics_roundtrip(client):
         "feelings": [],
         "weight_kg": None,
         "body_fat_pct": None,
+        "ailments": [],
     }
 
     days = client.get("/api/history", params={"start": DAY, "end": "2026-11-10"}).json()

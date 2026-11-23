@@ -18,6 +18,9 @@ from pydantic import (
 from .barcode import normalize_ean
 
 MACRO_FIELDS = ("kcal", "protein_g", "carbs_g", "fat_g", "fiber_g")
+# Optional values of a food (None = not known yet), carried to its log entries and
+# added up per day, where None means none of the day's entries has a value for it.
+MICRO_FIELDS = ("b12_ug", "vit_d_ug", "caffeine_mg")
 
 # key -> label. "TACC-free" (sin TACC) means no wheat, oats, barley or rye, i.e. gluten-free.
 # The first four form a fork (see DIET_IMPLIES): vegan (nothing of animal origin)
@@ -116,6 +119,40 @@ FEELING_GROUPS = {
 }
 FEELINGS = {k: label for group in FEELING_GROUPS.values() for k, label in group.items()}
 
+# Common ailments that food, activity or the weather bring on, picked in the Day view's
+# check-in (any that apply). One group per row, like the feelings.
+AILMENT_GROUPS = {
+    "Food": {
+        "nausea": "Nausea",
+        "vomiting": "Vomiting",
+        "diarrhea": "Diarrhea",
+        "constipation": "Constipation",
+        "bloating": "Bloating",
+        "heartburn": "Heartburn",
+        "stomach_ache": "Stomach ache",
+    },
+    "Activity": {
+        "soreness": "Sore muscles",
+        "cramps": "Cramps",
+        "joint_pain": "Joint pain",
+        "blisters": "Blisters",
+        "dizziness": "Dizziness",
+        "chafing": "Chafing",
+    },
+    "Climate": {
+        "shivers": "Shivers",
+        "fever": "Fever",
+        "headache": "Headache",
+        "runny_nose": "Runny nose",
+        "sore_throat": "Sore throat",
+        "allergies": "Allergies",
+        "sunburn": "Sunburn",
+        "heat_exhaustion": "Heat exhaustion",
+        "dehydration": "Dehydration",
+    },
+}
+AILMENTS = {k: label for group in AILMENT_GROUPS.values() for k, label in group.items()}
+
 # Stored for the profile only; no calculation uses it.
 GENDERS = {
     "male_cis": "Male (cis)",
@@ -127,6 +164,7 @@ GENDERS = {
 }
 
 NOTE_MAX = 2000
+MAX_AGE = 130
 
 # Weight references: six brackets split by five BMI cutoffs (the lower bound of
 # each bracket after the first). The defaults follow a stereotypical Western idea
@@ -169,7 +207,12 @@ TARGETS = {
     "fiber_g": ("Fiber", "g", None),
     "steps": ("Steps", "steps", None),
     "sleep_h": ("Sleep", "h", 24),
+    "b12_ug": ("Vitamin B12", "µg", None),
+    "vit_d_ug": ("Vitamin D", "µg", None),
+    "caffeine_mg": ("Caffeine", "mg", None),
 }
+# Targets that are a most-per-day, not a goal to reach.
+LIMIT_TARGETS = {"caffeine_mg"}
 
 NonNeg = Field(0, ge=0)
 OptNonNeg = Field(None, ge=0)
@@ -508,6 +551,9 @@ class Entry(Macros):
     )
     meal_log_name: str | None = Field(None, description="That saved meal's name when it was logged")
     eaten_out: bool = Field(False, description="Eaten out: not taken from Groceries")
+    b12_ug: float | None = Field(None, description="Vitamin B12 (µg); null = not known")
+    vit_d_ug: float | None = Field(None, description="Vitamin D (µg); null = not known")
+    caffeine_mg: float | None = Field(None, description="Caffeine (mg); null = not known")
 
 
 class FoodOrderItem(_In):
@@ -863,6 +909,7 @@ class DayMetricsIn(_In):
     feelings: list[str] = Field(default_factory=list, max_length=len(FEELINGS))
     weight_kg: float | None = Field(None, gt=0, le=500)
     body_fat_pct: float | None = Field(None, gt=0, lt=100)
+    ailments: list[str] = Field(default_factory=list, max_length=len(AILMENTS))
 
     @field_validator("feelings")
     @classmethod
@@ -872,6 +919,14 @@ class DayMetricsIn(_In):
             raise ValueError(f"unknown feelings: {', '.join(unknown)}")
         return [f for f in FEELINGS if f in v]  # canonical order, no duplicates
 
+    @field_validator("ailments")
+    @classmethod
+    def _known_ailments(cls, v: list[str]) -> list[str]:
+        unknown = [a for a in v if a not in AILMENTS]
+        if unknown:
+            raise ValueError(f"unknown ailments: {', '.join(unknown)}")
+        return [a for a in AILMENTS if a in v]  # canonical order, no duplicates
+
 
 class DayMetrics(BaseModel):
     steps: int | None = None
@@ -880,6 +935,7 @@ class DayMetrics(BaseModel):
     feelings: list[str] = Field(default_factory=list)
     weight_kg: float | None = None
     body_fat_pct: float | None = None
+    ailments: list[str] = Field(default_factory=list)
 
 
 class DayNoteIn(_In):
@@ -901,6 +957,19 @@ class LastWeight(BaseModel):
 class ProfileIn(_In):
     gender: str = Field("unspecified", description=f"One of: {', '.join(GENDERS)}")
     height_cm: float | None = Field(None, ge=50, le=280)
+    birth_date: dt.date | None = Field(None, description="Date of birth; null = not given")
+
+    @field_validator("birth_date")
+    @classmethod
+    def _plausible_birth(cls, v: dt.date | None) -> dt.date | None:
+        if v is None:
+            return v
+        today = dt.date.today()
+        if v > today:
+            raise ValueError("the date of birth can't be in the future")
+        if v.year < today.year - MAX_AGE:
+            raise ValueError(f"the date of birth can't be more than {MAX_AGE} years ago")
+        return v
 
     @field_validator("gender")
     @classmethod
@@ -948,6 +1017,8 @@ class BodyReferences(BaseModel):
 class Profile(BaseModel):
     gender: str
     height_cm: float | None
+    birth_date: dt.date | None = None
+    age: int | None = Field(None, description="Whole years today; null without a birth date")
     last_weight: LastWeight | None = Field(
         description="The latest weight logged in a check-in, if any"
     )
@@ -963,7 +1034,7 @@ class Profile(BaseModel):
 WIPE_TARGETS = {
     "food_log": ("Food log", "Every food entry logged on any day"),
     "activities": ("Activities", "Every activity logged on any day"),
-    "checkins": ("Check-ins", "Steps, sleep, mood, feelings, weight and body fat of every day"),
+    "checkins": ("Check-ins", "Steps, sleep, mood, feelings, ailments, weight and body fat of every day"),
     "notes": ("Day notes", "The note of every day"),
     "saved_meals": ("Meals", "All your meals in the Meals tab, recipes included"),
     "fridge": ("Fridge sectors", "Every sector in Fridge. Foods and groceries stay"),
@@ -1026,6 +1097,9 @@ class Day(BaseModel):
     reminders: list[Reminder] = Field([], description="The reminders due this day")
 
 
+_MICRO_SUM = "Sum of the entries with a value; null: none has one"
+
+
 class HistoryDay(Macros):
     day: dt.date
     burned_kcal: float = Field(0, description="Activities plus the steps they don't cover")
@@ -1040,6 +1114,13 @@ class HistoryDay(Macros):
     weight_kg: float | None = None
     body_fat_pct: float | None = None
     has_note: bool = False
+    ailments: list[str] = Field(default_factory=list)
+    b12_ug: float | None = Field(None, description=_MICRO_SUM)
+    vit_d_ug: float | None = Field(None, description=_MICRO_SUM)
+    caffeine_mg: float | None = Field(None, description=_MICRO_SUM)
+    micros_unknown: dict[str, int] = Field(
+        default_factory=dict, description="Per value, how many of the day's entries lack it"
+    )
     targets: dict[str, int | None] = Field(default_factory=dict)
 
 
@@ -1089,6 +1170,7 @@ class Target(BaseModel):
     label: str
     unit: str
     max: int | None
+    limit: bool = Field(False, description="A most-per-day (caffeine), not a goal to reach")
     periods: list[TargetPeriod]
 
 
@@ -1128,6 +1210,7 @@ class Vocabulary(BaseModel):
     glasses: list[Glass] = Field(description="Usual glasses, as portions of alcoholic drinks")
     moods: list[Choice]
     feelings: list[Choice]
+    ailments: list[Choice]
     genders: list[Choice]
     weekdays: list[str] = Field(description="Day names, Monday first (weekday 0)")
 

@@ -85,6 +85,8 @@ def test_profile(client):
     assert p == {
         "gender": "unspecified",
         "height_cm": None,
+        "birth_date": None,
+        "age": None,
         "last_weight": None,
         "estimate_weight_kg": 75,
     }

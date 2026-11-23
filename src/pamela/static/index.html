@@ -241,6 +241,10 @@
             <span class="mini-label" id="feelings-label">Feelings <small>(any that apply)</small></span>
             <div class="feelings" id="feelings" role="group" aria-labelledby="feelings-label"></div>
           </div>
+          <div class="ailments-block">
+            <span class="mini-label" id="ailments-label">Ailments <small>(any that apply)</small></span>
+            <div class="feelings ailments" id="ailments" role="group" aria-labelledby="ailments-label"></div>
+          </div>
         </div>
       </section>
     </section>
@@ -561,11 +565,22 @@
           </div>
           <div class="chart" id="chart-split"></div>
         </section>
+        <section class="card vitamin-card" style="--series:var(--c-b12)">
+          <div class="chart-head">
+            <h3 id="vitamin-h">Vitamin B12 (µg)</h3>
+            <div class="seg" role="radiogroup" aria-label="Vitamin">
+              <label><input type="radio" name="vitamin" value="b12_ug" checked><span>B12</span></label>
+              <label><input type="radio" name="vitamin" value="vit_d_ug"><span>D</span></label>
+            </div>
+          </div>
+          <div class="chart" id="chart-vitamin"></div>
+        </section>
+        <section class="card" style="--series:var(--c-caffeine)"><h3>Caffeine (mg)</h3><div class="chart" id="chart-caffeine"></div></section>
       </div>
       <section class="card">
         <div class="table-wrap">
           <table class="history-table">
-            <thead><tr><th class="dow"><abbr title="Day of the week">DoW</abbr></th><th>Date</th><th class="n">kcal</th><th class="n">Protein</th><th class="n">Carbs</th><th class="n">Fat</th><th class="n">Fiber</th><th class="n">Burned</th><th class="n">Active min</th><th class="n">Steps</th><th class="n">Sleep</th><th class="n">Weight</th><th class="n">Body fat</th><th>Mood</th></tr></thead>
+            <thead><tr><th class="dow"><abbr title="Day of the week">DoW</abbr></th><th>Date</th><th class="n">kcal</th><th class="n">Protein</th><th class="n">Carbs</th><th class="n">Fat</th><th class="n">Fiber</th><th class="n">Burned</th><th class="n">Active min</th><th class="n">Steps</th><th class="n">Sleep</th><th class="n">Weight</th><th class="n">Body fat</th><th class="n"><abbr title="Vitamin B12 (µg)">B12</abbr></th><th class="n"><abbr title="Vitamin D (µg)">D</abbr></th><th class="n"><abbr title="Caffeine (mg)">Caf</abbr></th><th>Mood</th><th>Ailments</th></tr></thead>
             <tbody id="history-body"></tbody>
           </table>
         </div>
@@ -691,6 +706,8 @@
           <label class="field gender-field"><span>Gender</span><select name="gender" id="profile-gender"></select></label>
           <label class="field"><span>Height</span>
             <span class="with-unit"><input type="number" name="height_cm" min="50" max="280" step="0.1" inputmode="decimal"><span class="unit">cm</span></span></label>
+          <label class="field"><span>Date of birth <small>(optional)</small></span>
+            <input type="date" name="birth_date" id="profile-birth"></label>
           <button class="btn primary" type="submit">Save profile</button>
         </form>
         <dl class="profile-stats" id="profile-stats"></dl>
@@ -873,6 +890,9 @@
             press the <b>+</b> next to the box instead to <i>add</i> what you typed, like a walk's steps
             or a nap. Pick a mood from 😣 to 😄 (tap it again to clear), and any feelings
             that fit. They're grouped by kind: 😊 content, ⚡ driven, 😬 tense, 🌧️ down and 🪫 drained.
+            <b>Ailments</b> work the same way, for what food (🤢 diarrhea, nausea…), activity
+            (🦵 sore muscles, cramps…) or the weather (🌡️ shivers, sunburn…) brought on; History
+            lists them per day and counts the days with any.
             Everything saves on its own.</p>
           <p>👟 Walks, runs and other activities done on foot count towards the steps too. Your
             step counter already counts them, so the day's steps are what you logged or, when the
@@ -967,7 +987,9 @@
           <p>💊 <b>Vitamin B12</b> (µg), <b>Vitamin D</b> (µg; 1 µg = 40 IU) and ☕ <b>Caffeine</b> (mg),
             per the amount in <i>Values per</i>, are optional: empty means not known yet and shows as – in
             the list, 0 means it has none. A barcode lookup fills them in when Open Food Facts has them.
-            They're kept on the food only, not added up in your days.</p>
+            Logged foods carry them, and History adds them up per day against their targets
+            (caffeine's is a most-per-day); a food without a value adds nothing, so a day's total
+            may be short (hover it to see how many foods lacked one).</p>
           <p>💪 <b>P/100</b> in the list is the grams of protein per 100 kcal: how much protein the food
             gives for its calories, whatever the amount. It's worked out from the food's values (– without kcal).</p>
           <p>✍️ The <b>Brand</b> field suggests brands you've already used.</p>
@@ -1172,8 +1194,10 @@
             for every day, or <i>custom periods</i> if your goal changed over time. Each day uses
             the target from its own period, so old days keep their old goals. Going back to a single
             value deletes the periods (you'll be asked first).</p>
-          <p>🧍 <b>Profile</b>: your gender and height (cm). Height is used for BMI; gender picks
-            the default weight references (male, female or other) and isn't used in any calculation.</p>
+          <p>🧍 <b>Profile</b>: your gender, height (cm) and, optionally, your date of birth. Height is used
+            for BMI; gender picks the default weight references (male, female or other) and isn't used in
+            any calculation. Your age (from the date of birth) shows under the form; the first time Pamela
+            sets the vitamin targets, it raises vitamin D to 20 µg if you're over 70.</p>
           <p>📐 <b>Weight references</b>: the five BMI values where each bracket starts, from
             <i>Slim</i> to <i>Severely obese</i>. Each must be above 0 and higher than the one before.
             With your height set, the kg each one means shows next to it. Fill in the defaults for men,

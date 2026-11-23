@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from . import barcode, db
 from .config import AppConfig
 from .schemas import (
+    AILMENT_GROUPS,
     AUTO_TAGS,
     BMI_DEFAULTS,
     BODY_BRACKETS,
@@ -25,7 +26,9 @@ from .schemas import (
     FOOD_GROUPS,
     GENDERS,
     GLASSES,
+    LIMIT_TARGETS,
     MACRO_FIELDS,
+    MICRO_FIELDS,
     MOODS,
     TARGETS,
     UNITS,
@@ -80,7 +83,14 @@ from .schemas import (
     WipeIn,
     gender_group,
 )
-from .tracking import estimate_kcal, scale_macros, steps_burn, target_on
+from .tracking import (
+    age_on,
+    estimate_kcal,
+    scale_macros,
+    scale_micros,
+    steps_burn,
+    target_on,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -137,6 +147,11 @@ def read_vocab() -> dict:
         for group, members in FEELING_GROUPS.items()
         for k, label in members.items()
     ]
+    ailments = [
+        {"key": k, "label": label, "group": group}
+        for group, members in AILMENT_GROUPS.items()
+        for k, label in members.items()
+    ]
     return {
         "diet_tags": choices(DIET_TAGS),
         "diet_implies": DIET_IMPLIES,
@@ -151,6 +166,7 @@ def read_vocab() -> dict:
         ],
         "moods": choices(MOODS),
         "feelings": feelings,
+        "ailments": ailments,
         "genders": choices(GENDERS),
         "weekdays": list(WEEKDAYS),
     }
@@ -174,9 +190,17 @@ def _estimate_weight(last: dict | None, config: AppConfig) -> float:
 
 
 def _profile(conn: sqlite3.Connection, config: AppConfig) -> dict:
-    row = conn.execute("SELECT gender, height_cm FROM profile WHERE id = 1").fetchone()
-    last = _last_weight(conn, dt.date.today().isoformat())
-    return {**row, "last_weight": last, "estimate_weight_kg": _estimate_weight(last, config)}
+    row = conn.execute("SELECT gender, height_cm, birth_date FROM profile WHERE id = 1").fetchone()
+    today = dt.date.today()
+    last = _last_weight(conn, today.isoformat())
+    born = row["birth_date"]
+    age = age_on(dt.date.fromisoformat(born), today) if born else None
+    return {
+        **row,
+        "age": age,
+        "last_weight": last,
+        "estimate_weight_kg": _estimate_weight(last, config),
+    }
 
 
 def _body_references(conn: sqlite3.Connection) -> dict:
@@ -220,8 +244,12 @@ def read_profile(conn: Conn, config: Config) -> dict:
 @router.put("/profile", response_model=Profile)
 def update_profile(profile: ProfileIn, conn: Conn, config: Config) -> dict:
     conn.execute(
-        "UPDATE profile SET gender = ?, height_cm = ? WHERE id = 1",
-        (profile.gender, profile.height_cm),
+        "UPDATE profile SET gender = ?, height_cm = ?, birth_date = ? WHERE id = 1",
+        (
+            profile.gender,
+            profile.height_cm,
+            profile.birth_date.isoformat() if profile.birth_date else None,
+        ),
     )
     return _profile(conn, config)
 
@@ -253,6 +281,7 @@ def _target(key: str, periods: list[tuple[str | None, int]]) -> dict:
         "label": label,
         "unit": unit,
         "max": top,
+        "limit": key in LIMIT_TARGETS,
         "periods": [{"start": s, "value": v} for s, v in periods],
     }
 
@@ -513,7 +542,7 @@ def favorite_food(food_id: int, body: FavoriteIn, conn: Conn) -> dict:
 def _refresh_entries(conn: sqlite3.Connection, food_id: int) -> None:
     """Recompute every logged entry of a food from its current values, on any day."""
     food = conn.execute("SELECT * FROM foods WHERE id = ?", (food_id,)).fetchone()
-    sets = ", ".join(f"{k} = ?" for k in ("unit", *MACRO_FIELDS))
+    sets = ", ".join(f"{k} = ?" for k in ("unit", *MACRO_FIELDS, *MICRO_FIELDS))
     rows = conn.execute(
         "SELECT id, quantity FROM food_entries WHERE food_id = ? AND quantity IS NOT NULL",
         (food_id,),
@@ -521,7 +550,12 @@ def _refresh_entries(conn: sqlite3.Connection, food_id: int) -> None:
     conn.executemany(
         f"UPDATE food_entries SET {sets} WHERE id = ?",
         [
-            (food["unit"], *scale_macros(food, r["quantity"]).values(), r["id"])
+            (
+                food["unit"],
+                *scale_macros(food, r["quantity"]).values(),
+                *scale_micros(food, r["quantity"]).values(),
+                r["id"],
+            )
             for r in rows
         ],
     )
@@ -865,6 +899,7 @@ def _entry_values(entry: EntryIn, conn: sqlite3.Connection, config: AppConfig) -
             "quantity": entry.quantity,
             "unit": food["unit"],
             **scale_macros(food, entry.quantity),
+            **scale_micros(food, entry.quantity),
         }
     else:
         values |= {
@@ -873,6 +908,7 @@ def _entry_values(entry: EntryIn, conn: sqlite3.Connection, config: AppConfig) -
             "quantity": entry.quantity,
             "unit": "",
             **{k: getattr(entry, k) or 0 for k in MACRO_FIELDS},
+            **dict.fromkeys(MICRO_FIELDS),  # a quick add has macros only
         }
     return values
 
@@ -2083,6 +2119,7 @@ def _metrics(conn: sqlite3.Connection, iso: str) -> dict:
         "feelings": [f for f in row["feelings"].split(",") if f],
         "weight_kg": row["weight_kg"],
         "body_fat_pct": row["body_fat_pct"],
+        "ailments": [a for a in row["ailments"].split(",") if a],
     }
 
 
@@ -2093,25 +2130,25 @@ def read_day_metrics(day: dt.date, conn: Conn) -> dict:
 
 @router.put("/days/{day}/metrics", response_model=DayMetrics)
 def update_day_metrics(day: dt.date, metrics: DayMetricsIn, conn: Conn) -> dict:
-    """Steps, sleep, mood, weight and body fat for a day; send every field (empty ones
-    are cleared)."""
+    """Steps, sleep, mood, feelings, weight, body fat and ailments for a day; send every
+    field (empty ones are cleared)."""
     _not_future(day)
     iso = day.isoformat()
     m = metrics
     values = (m.steps, m.sleep_min, m.mood, m.weight_kg, m.body_fat_pct)
-    if all(v is None for v in values) and not m.feelings:
+    if all(v is None for v in values) and not m.feelings and not m.ailments:
         conn.execute("DELETE FROM day_metrics WHERE day = ?", (iso,))
     else:
         conn.execute(
             """INSERT INTO day_metrics (day, steps, sleep_min, mood, weight_kg, body_fat_pct,
-                                        feelings)
-               VALUES (?, ?, ?, ?, ?, ?, ?)
+                                        feelings, ailments)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (day) DO UPDATE SET
                  steps = excluded.steps, sleep_min = excluded.sleep_min,
                  mood = excluded.mood, weight_kg = excluded.weight_kg,
                  body_fat_pct = excluded.body_fat_pct, feelings = excluded.feelings,
-                 updated_at = datetime('now')""",
-            (iso, *values, ",".join(m.feelings)),
+                 ailments = excluded.ailments, updated_at = datetime('now')""",
+            (iso, *values, ",".join(m.feelings), ",".join(m.ailments)),
         )
     return _metrics(conn, iso)
 
@@ -2288,7 +2325,12 @@ def read_history(
     if (end - start).days + 1 > MAX_HISTORY_DAYS:
         raise HTTPException(UNPROCESSABLE, f"range is limited to {MAX_HISTORY_DAYS} days")
     span = (start.isoformat(), end.isoformat())
-    sums = ", ".join(f"SUM({k}) AS {k}" for k in MACRO_FIELDS)
+    # SUM skips NULLs: a micro is the sum of the entries that have it (NULL if none
+    # does), and how many entries lack it says how complete that sum is
+    sums = ", ".join(
+        [f"SUM({k}) AS {k}" for k in (*MACRO_FIELDS, *MICRO_FIELDS)]
+        + [f"COUNT(*) - COUNT({k}) AS no_{k}" for k in MICRO_FIELDS]
+    )
     food = {
         r["day"]: r
         for r in conn.execute(
@@ -2308,7 +2350,8 @@ def read_history(
     metrics = {
         r["day"]: r
         for r in conn.execute(
-            "SELECT day, steps, sleep_min, mood, weight_kg, body_fat_pct FROM day_metrics "
+            "SELECT day, steps, sleep_min, mood, weight_kg, body_fat_pct, ailments "
+            "FROM day_metrics "
             "WHERE day BETWEEN ? AND ?",
             span,
         )
@@ -2336,7 +2379,9 @@ def read_history(
                 entry_count=f["n"] if f else 0,
                 burned_kcal=(a["kcal"] if a else 0) + steps["kcal"],
                 active_min=(a["mins"] if a else 0) + steps["min"],
-                **({k: f[k] for k in MACRO_FIELDS} if f else {}),
+                **({k: f[k] for k in (*MACRO_FIELDS, *MICRO_FIELDS)} if f else {}),
+                micros_unknown={k: f[f"no_{k}"] for k in MICRO_FIELDS} if f else {},
+                ailments=[a for a in m["ailments"].split(",") if a] if m else [],
                 **({k: m[k] for k in METRIC_FIELDS if k != "steps"} if m else {}),
                 steps=steps["total"],
                 steps_estimated=steps["estimated"],

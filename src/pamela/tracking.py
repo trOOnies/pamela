@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Mapping
 
-from .schemas import MACRO_FIELDS
+from .schemas import MACRO_FIELDS, MICRO_FIELDS
 
 
 def scale_macros(food: Mapping[str, float | None], quantity: float) -> dict[str, float]:
@@ -12,6 +13,36 @@ def scale_macros(food: Mapping[str, float | None], quantity: float) -> dict[str,
     A value not entered yet (None, e.g. a food's unknown kcal) counts as 0."""
     factor = quantity / food["basis_qty"]
     return {k: (food[k] or 0) * factor for k in MACRO_FIELDS}
+
+
+def scale_micros(food: Mapping[str, float | None], quantity: float) -> dict[str, float | None]:
+    """The optional values (B12, vitamin D, caffeine) for ``quantity`` of a food; one
+    not entered yet stays None (unknown), unlike the macros."""
+    factor = quantity / food["basis_qty"]
+    return {k: None if food[k] is None else food[k] * factor for k in MICRO_FIELDS}
+
+
+# Caffeine: up to 400 mg a day is considered safe for healthy adults (EFSA, FDA), which
+# EFSA puts at about 5.7 mg per kg of body weight: lighter people get less.
+CAFFEINE_MAX_MG = 400
+CAFFEINE_MG_PER_KG = 5.7
+
+
+def age_on(birth: dt.date, day: dt.date) -> int:
+    """Age in whole years on ``day``."""
+    return day.year - birth.year - ((day.month, day.day) < (birth.month, birth.day))
+
+
+def micro_targets(weight_kg: float, age: int | None = None) -> dict[str, int]:
+    """Starting targets for the optional values, for an adult of ``weight_kg``:
+    vitamin B12 4 µg (EFSA's adequate intake for adults), vitamin D 15 µg (600 IU,
+    the adult RDA and EFSA's adequate intake; 20 µg over 70; neither depends on
+    gender) and caffeine as a most-per-day. ``age`` None: not known, taken as under 70."""
+    return {
+        "b12_ug": 4,
+        "vit_d_ug": 20 if age is not None and age > 70 else 15,
+        "caffeine_mg": min(CAFFEINE_MAX_MG, round(CAFFEINE_MG_PER_KG * weight_kg)),
+    }
 
 
 def target_on(periods: list[tuple[str | None, int]], day: str) -> int | None:

@@ -111,6 +111,12 @@ def prepare(settings: Settings, config_store: ConfigStore) -> None:
     with db.session(settings.db_path) as conn:
         db.import_config_activity_types(conn, legacy.activity_types)
         db.import_config_targets(conn, legacy.targets.model_dump())
+        # the latest weight logged, else the one in info/config.toml
+        last = conn.execute(
+            "SELECT weight_kg FROM day_metrics WHERE weight_kg IS NOT NULL "
+            "ORDER BY day DESC LIMIT 1"
+        ).fetchone()
+        db.set_micro_targets(conn, last["weight_kg"] if last else legacy.profile.weight_kg)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
