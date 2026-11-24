@@ -659,7 +659,7 @@ function itemNameCell(it, i) {
   }
   const opts = p.options
     .map((f) => {
-      const stock = f.in_stock > 1e-6 && !eatenOut() ? ` · 🛒 ${fmtQty(f.in_stock)} ${f.unit}` : "";
+      const stock = f.in_stock > 1e-6 && !draftOut() ?` · 🛒 ${fmtQty(f.in_stock)} ${f.unit}` : "";
       return `<option value="${f.id}"${f.id === it.food_id ? " selected" : ""}>${esc(f.name)}${f.brand ? ` (${esc(f.brand)})` : ""}${stock}</option>`;
     })
     .join("");
