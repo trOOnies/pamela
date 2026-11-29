@@ -915,8 +915,10 @@ def _entry_values(entry: EntryIn, conn: sqlite3.Connection, config: AppConfig) -
 
 _ENTRY_SELECT = """
     SELECT e.*, COALESCE((SELECT SUM(quantity) FROM stock_uses WHERE entry_id = e.id), 0)
-           AS from_stock, sm.name AS saved_meal_name, ml.name AS meal_log_name
+           AS from_stock, sm.name AS saved_meal_name, ml.name AS meal_log_name,
+           COALESCE(f.food_group, '') AS food_group
     FROM food_entries e LEFT JOIN saved_meals sm ON sm.id = e.saved_meal_id
+    LEFT JOIN foods f ON f.id = e.food_id
     LEFT JOIN meal_logs ml ON ml.id = e.meal_log_id
 """
 
@@ -970,18 +972,44 @@ def create_entries(batch: EntryBatchIn, conn: Conn, config: Config) -> list[dict
     """Log several foods into one meal, all or nothing. Logged from a saved meal, they
     are grouped under a new meal log, which the Day tab shows (and deletes) as one. A
     homemade saved meal can't be logged as eaten out, nor one eaten out as homemade."""
-    sm_id = batch.saved_meal_id
-    sm = None
-    if sm_id is not None:
-        sm = conn.execute("SELECT name, place FROM saved_meals WHERE id = ?", (sm_id,)).fetchone()
-        if sm is None:
-            raise HTTPException(UNPROCESSABLE, "saved meal not found")
-        if sm["place"] == "home" and batch.eaten_out:
-            raise HTTPException(UNPROCESSABLE, f"“{sm['name']}” is homemade: it can't be eaten out")
-        if sm["place"] == "out" and not batch.eaten_out:
-            raise HTTPException(UNPROCESSABLE, f"“{sm['name']}” is always eaten out")
+    sm = _batch_saved_meal(conn, batch)
     log_position = _next_food_position(conn, batch.day.isoformat(), batch.meal)
-    ids = [
+    ids = _insert_batch(conn, batch, config)
+    if sm is not None:
+        log_id = conn.execute(
+            "INSERT INTO meal_logs (day, meal, saved_meal_id, name, position) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (batch.day.isoformat(), batch.meal, batch.saved_meal_id, sm["name"], log_position),
+        ).lastrowid
+        _link_to_log(conn, ids, batch.saved_meal_id, log_id)
+    return [_entry_row(conn, i) for i in ids]
+
+
+def _batch_saved_meal(conn: sqlite3.Connection, batch: EntryBatchIn) -> dict | None:
+    """The saved meal a batch is logged from, checked against where it's eaten."""
+    if batch.saved_meal_id is None:
+        return None
+    sm = conn.execute(
+        "SELECT name, place FROM saved_meals WHERE id = ?", (batch.saved_meal_id,)
+    ).fetchone()
+    if sm is None:
+        raise HTTPException(UNPROCESSABLE, "saved meal not found")
+    if sm["place"] == "home" and batch.eaten_out:
+        raise HTTPException(UNPROCESSABLE, f"“{sm['name']}” is homemade: it can't be eaten out")
+    if sm["place"] == "out" and not batch.eaten_out:
+        raise HTTPException(UNPROCESSABLE, f"“{sm['name']}” is always eaten out")
+    return sm
+
+
+def _link_to_log(conn: sqlite3.Connection, ids: list[int], sm_id: int | None, log_id: int) -> None:
+    conn.executemany(
+        "UPDATE food_entries SET saved_meal_id = ?, meal_log_id = ? WHERE id = ?",
+        [(sm_id, log_id, i) for i in ids],
+    )
+
+
+def _insert_batch(conn: sqlite3.Connection, batch: EntryBatchIn, config: AppConfig) -> list[int]:
+    return [
         _insert_entry(
             conn,
             EntryIn(
@@ -995,17 +1023,6 @@ def create_entries(batch: EntryBatchIn, conn: Conn, config: Config) -> list[dict
         )
         for it in batch.items
     ]
-    if sm is not None:
-        log_id = conn.execute(
-            "INSERT INTO meal_logs (day, meal, saved_meal_id, name, position) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (batch.day.isoformat(), batch.meal, sm_id, sm["name"], log_position),
-        ).lastrowid
-        conn.executemany(
-            "UPDATE food_entries SET saved_meal_id = ?, meal_log_id = ? WHERE id = ?",
-            [(sm_id, log_id, i) for i in ids],
-        )
-    return [_entry_row(conn, i) for i in ids]
 
 
 @router.put("/entries/{entry_id}", response_model=Entry)
@@ -1032,6 +1049,34 @@ def delete_entry(entry_id: int, conn: Conn) -> Response:
         raise _not_found("entry")
     _drop_empty_meal_logs(conn)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/meal-logs/{meal_log_id}", response_model=list[Entry])
+def update_meal_log(
+    meal_log_id: int, batch: EntryBatchIn, conn: Conn, config: Config
+) -> list[dict]:
+    """Logs a saved meal again in place of how it was logged, all or nothing: its foods
+    are replaced by ``items`` (what they took from Groceries goes back first, and the
+    new ones take from there). Moved to another day or meal, it goes after what's there;
+    else it keeps its place. A saved meal deleted since (``saved_meal_id`` null) keeps
+    the name it was logged with."""
+    log = conn.execute("SELECT * FROM meal_logs WHERE id = ?", (meal_log_id,)).fetchone()
+    if log is None:
+        raise _not_found("meal log")
+    sm = _batch_saved_meal(conn, batch)
+    day, meal = batch.day.isoformat(), batch.meal
+    _give_back_entries(conn, "meal_log_id = ?", (meal_log_id,))
+    conn.execute("DELETE FROM food_entries WHERE meal_log_id = ?", (meal_log_id,))
+    moved = (day, meal) != (log["day"], log["meal"])
+    position = _next_food_position(conn, day, meal) if moved else log["position"]
+    ids = _insert_batch(conn, batch, config)
+    conn.execute(
+        "UPDATE meal_logs SET day = ?, meal = ?, saved_meal_id = ?, name = ?, position = ? "
+        "WHERE id = ?",
+        (day, meal, batch.saved_meal_id, sm["name"] if sm else log["name"], position, meal_log_id),
+    )
+    _link_to_log(conn, ids, batch.saved_meal_id, meal_log_id)
+    return [_entry_row(conn, i) for i in ids]
 
 
 @router.delete("/meal-logs/{meal_log_id}", status_code=status.HTTP_204_NO_CONTENT)

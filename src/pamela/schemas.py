@@ -551,6 +551,7 @@ class Entry(Macros):
     )
     meal_log_name: str | None = Field(None, description="That saved meal's name when it was logged")
     eaten_out: bool = Field(False, description="Eaten out: not taken from Groceries")
+    food_group: str = Field("", description="Its food's group; '' = none (or a quick add)")
     b12_ug: float | None = Field(None, description="Vitamin B12 (µg); null = not known")
     vit_d_ug: float | None = Field(None, description="Vitamin D (µg); null = not known")
     caffeine_mg: float | None = Field(None, description="Caffeine (mg); null = not known")

@@ -32,7 +32,7 @@ included. Ctrl+C in the terminal still works too.
 ## Features
 
 - **Day**: log food from your catalog (type to search, `↑`/`↓`, `Enter`, type the amount, `Enter`)
-  or use *Quick add* to enter the macros directly. Click an amount to edit it. Log activities;
+  or use *Quick add* to enter the macros directly. Click an amount to edit it, or the pencil to change a logged food or meal as it was logged (nothing changes until *Update*). Log activities;
   if you leave kcal empty, it's estimated from the activity's MET value and your body weight.
   The summary shows kcal and macros against your targets, plus burned and net kcal.
   Burned kcal and active time include the day's steps (as easy walking, ~100 steps a minute

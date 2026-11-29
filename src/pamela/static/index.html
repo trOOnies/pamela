@@ -75,6 +75,10 @@
         </div>
         <ul class="day-reminders" id="day-reminders" aria-label="Reminders for this day" hidden></ul>
 
+        <div class="editing-bar" id="editing-bar" role="status" hidden>
+          <span id="editing-text"></span>
+          <button type="button" class="btn ghost" id="edit-cancel">Cancel edit</button>
+        </div>
         <form id="entry-form" class="entry-form" autocomplete="off">
           <label class="field meal-field">
             <span>Meal</span>
@@ -111,7 +115,7 @@
           <label class="saved-only field grow"><span>Saved meal</span>
             <select id="saved-pick"></select></label>
 
-          <button class="btn primary not-saved" type="submit">Add</button>
+          <button class="btn primary not-saved" type="submit" id="entry-submit">Add</button>
           <p class="preview catalog-only" id="entry-preview" aria-live="polite"></p>
           <div class="chips catalog-only" id="portion-chips" role="group" aria-label="Portion"></div>
           <p class="hint saved-only" id="saved-hint"></p>
@@ -859,7 +863,8 @@
           <p>½ <b>Servings.</b> The saved meal is one serving. The chips above its foods (<i>¼</i>,
             <i>½</i>, <i>1½</i>, <i>2</i>…) scale every food in the draft at once, with the calories
             each would come to. Amounts you changed by hand keep their change: they're scaled too.</p>
-          <p>Once logged, it shows in the log as one group: ⭐ its name, how many foods, and their
+          <p>Once logged, it shows in the log as one group: its name (with the food group of the food giving most
+            of its calories, and 🍽️ <i>out</i> when eaten out), how many foods, and their
             totals, with its foods under it. <b>▾</b> folds them away, and <b>✕</b> on the group
             deletes the whole meal at once (after asking), putting back what it took from your
             stock. You can still change or delete its foods one by one.</p>
@@ -873,6 +878,12 @@
           <p>Click an amount to change it (<kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels).
             <b>+ add</b> logs straight into that meal, <b>☆ save</b> keeps its foods as a saved meal,
             and <b>✕</b> deletes a row.</p>
+          <p>✏️ <b>Editing.</b> The pencil on a row brings it back as you logged it: a food in the
+            form above (food, amount, meal, 🍽️ eaten out), a quick add with its name and macros, and a
+            logged meal in its draft (its foods and amounts, servings, homemade or eaten out, and
+            which brand of an <i>any brand</i> food). Change what you like and press <b>Update</b>;
+            <b>Cancel edit</b> (or going to another day) leaves it exactly as it was. Its stock
+            follows: what it took goes back, and the new amounts are taken. It stays on its day.</p>
           <p>🔗 next to a row opens where it came from: the food in the Food items tab, or, on a logged
             meal's group, the meal in the Meals tab. Quick adds have no link.</p>
           <p>⠿ <b>Sorting by hand.</b> Drag the dotted grip on the left of a row to put it somewhere

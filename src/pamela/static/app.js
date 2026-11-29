@@ -77,6 +77,7 @@ const state = {
   offDraft: false,      // the new food form was filled from Open Food Facts (per serving)
   editingActivityId: null,
   selectedFood: null,   // food chosen in the entry form
+  editing: null,        // what's logged being edited in the entry form or draft: { kind: "entry", entry } | { kind: "log", id, day }
   draft: null,          // saved meal being prepared for logging: { id, name, items }
   foldedLogs: new Set(), // meal logs (saved meals as logged) shown folded in the Day log
   logSel: new Set(), // Day: grips selected in the food log ("e:<entry id>", "l:<meal log id>")
@@ -920,6 +921,9 @@ async function loadDay() {
     }
     // an activity being edited on another day: drop the edit
     if (state.editingActivityId && !data.activities.some((a) => a.id === state.editingActivityId)) resetActivityForm();
+    // what's logged being edited: gone (deleted, or another day), drop the edit
+    const ed = state.editing;
+    if (ed && !data.entries.some((e) => (ed.kind === "entry" ? e.id === ed.entry.id : e.meal_log_id === ed.id))) cancelEdit();
     renderSummary();
     renderLog();
     renderCheckin();
@@ -1037,12 +1041,15 @@ function renderLog() {
       const qtyAttrs = e.food_id != null ? ` class="n qty" data-edit-qty="${e.id}" title="Click to change amount"` : ' class="n"';
       const key = `e:${e.id}`;
       const item = inGroup ? ` data-item="l:${e.meal_log_id}"` : ` data-item="${key}"`;
-      const cls = [inGroup ? "in-group" : "", state.logSel.has(inGroup ? `l:${e.meal_log_id}` : key) ? "selected" : ""].filter(Boolean).join(" ");
+      const editing = state.editing?.kind === "entry" ? state.editing.entry.id === e.id : inGroup && isEditingLog(e.meal_log_id);
+      const cls = [inGroup ? "in-group" : "", state.logSel.has(inGroup ? `l:${e.meal_log_id}` : key) ? "selected" : "", editing ? "editing" : ""].filter(Boolean).join(" ");
+      // a food in a logged meal is edited with the meal (its pencil, on the meal's row)
+      const edit = inGroup ? "" : `<button type="button" class="row-btn icon" data-edit-entry="${e.id}" title="Edit" aria-label="Edit ${esc(e.name)}">${PENCIL}</button>`;
       return `<tr data-entry="${e.id}"${item}${cls ? ` class="${cls}"` : ""}>
-        <td>${inGroup ? "" : gripHtml(key, state.logSel, e.name)}${esc(e.name)}${entryLink(e, inGroup)}${e.eaten_out ? '<span class="out-tag" title="Eaten out: not taken from your stock">🍽️ out</span>' : ""}${e.food_id == null ? '<span class="quick-tag">quick</span>' : ""}</td>
+        <td>${inGroup ? "" : gripHtml(key, state.logSel, e.name)}${groupEmoji(e.food_group)}${esc(e.name)}${entryLink(e, inGroup)}${e.eaten_out ? OUT_TAG : ""}${e.food_id == null ? '<span class="quick-tag">quick</span>' : ""}</td>
         <td${qtyAttrs}>${amount}</td>
         ${macroCells(e)}
-        <td class="act"><button type="button" class="row-btn del" data-del-entry="${e.id}" title="Delete" aria-label="Delete ${esc(e.name)}">✕</button></td>
+        <td class="act">${edit}<button type="button" class="row-btn del" data-del-entry="${e.id}" title="Delete" aria-label="Delete ${esc(e.name)}">✕</button></td>
       </tr>`;
     };
     // a saved meal as logged shows as one group, where its first food was logged
@@ -1103,6 +1110,15 @@ async function saveActivityOrder(layout) {
   await loadDay();
 }
 
+const OUT_TAG = '<span class="out-tag" title="Eaten out: not taken from your stock">🍽️ out</span>';
+
+/** A logged meal's food group: that of the food giving most of its kcal. */
+function mealGroup(group) {
+  const kcal = new Map();
+  for (const e of group) if (e.food_group) kcal.set(e.food_group, (kcal.get(e.food_group) ?? 0) + e.kcal);
+  return [...kcal].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+}
+
 /** The header of a logged saved meal: its name, how many foods, their totals, and ✕ for all of it. */
 function mealLogRow(first, group) {
   const id = first.meal_log_id;
@@ -1120,12 +1136,12 @@ function mealLogRow(first, group) {
   const link = sm ? ` <a class="entry-link" href="#/meals/${first.saved_meal_id}" title="${esc(t)}" aria-label="${esc(t)}">🔗</a>` : "";
   const n = group.length;
   const key = `l:${id}`;
-  return `<tr class="log-group${state.logSel.has(key) ? " selected" : ""}" data-meal-log="${id}" data-item="${key}">
+  return `<tr class="log-group${state.logSel.has(key) ? " selected" : ""}${isEditingLog(id) ? " editing" : ""}" data-meal-log="${id}" data-item="${key}">
     <td>${gripHtml(key, state.logSel, name)}<button type="button" class="row-btn fold" data-fold-log="${id}" aria-expanded="${!folded}" title="${folded ? "Show" : "Hide"} its foods" aria-label="${folded ? "Show" : "Hide"} the foods of ${esc(name)}">${folded ? "▸" : "▾"}</button>
-      <span class="log-name">⭐ ${esc(name)}</span>${link}</td>
+      <span class="log-name">${groupEmoji(mealGroup(group))}${esc(name)}</span>${link}${first.eaten_out ? OUT_TAG : ""}</td>
     <td class="n count">${n} ${n === 1 ? "food" : "foods"}</td>
     ${macroCells(sub)}
-    <td class="act"><button type="button" class="row-btn del" data-del-log="${id}" title="Delete this meal and its foods" aria-label="Delete ${esc(name)} and its ${n} ${n === 1 ? "food" : "foods"}">✕</button></td>
+    <td class="act"><button type="button" class="row-btn icon" data-edit-log="${id}" title="Edit" aria-label="Edit ${esc(name)}">${PENCIL}</button><button type="button" class="row-btn del" data-del-log="${id}" title="Delete this meal and its foods" aria-label="Delete ${esc(name)} and its ${n} ${n === 1 ? "food" : "foods"}">✕</button></td>
   </tr>`;
 }
 
@@ -1525,6 +1541,9 @@ function entryMode() {
 }
 
 function setEntryMode(mode) {
+  // a logged meal is edited in its draft; a food logged on its own, as a food or a quick add
+  const ed = state.editing;
+  if (ed && (ed.kind === "log") !== (mode === "saved")) cancelEdit();
   $(`input[name="entry-mode"][value="${mode}"]`).checked = true;
   $("#entry-form").dataset.mode = mode;
   if (mode === "saved") fillSavedPick();
@@ -1743,6 +1762,7 @@ function confirmShortfalls(short) {
 }
 
 function selectFood(food) {
+  food = withOwnStock(food);
   state.selectedFood = food;
   $("#food-search").value = food.brand ? `${food.name} (${food.brand})` : food.name;
   $("#entry-qty").value = food.serving_qty ?? food.basis_qty;
@@ -1790,6 +1810,9 @@ async function submitEntry(ev) {
       return;
     }
     body = { ...body, food_id: f.id, quantity: qty, eaten_out: eatenOut() };
+    // the same food keeps the name it was logged with
+    const ed = state.editing;
+    if (ed?.kind === "entry" && ed.entry.food_id === f.id) body.name = ed.entry.name;
   } else {
     if (!v.name.trim()) {
       toast("Give the entry a name", true);
@@ -1800,6 +1823,14 @@ async function submitEntry(ev) {
     for (const m of MACROS) body[m.key] = num(v[m.key]) ?? 0;
   }
   try {
+    const ed = state.editing;
+    if (ed?.kind === "entry") {
+      await api("PUT", `/entries/${ed.entry.id}`, { ...body, day: ed.entry.day }); // it stays on its day
+      toast(`Updated “${body.name ?? state.selectedFood?.name}”`);
+      cancelEdit();
+      await Promise.all([loadDay(), loadSavedMeals()]); // what's left of its food changed
+      return;
+    }
     await api("POST", "/entries", body);
     if (mode === "catalog") {
       state.selectedFood = null;
@@ -1847,6 +1878,144 @@ function startQtyEdit(td) {
   input.addEventListener("blur", () => finish(true));
 }
 
+// editing what's logged ----------------------------------------------------------------
+
+const isEditingLog = (id) => state.editing?.kind === "log" && state.editing.id === id;
+
+/** A food as offered while editing: what the entry (or meal log) being edited took of it
+ * from your stock counts as left, since it goes back there when the edit is saved. */
+function withOwnStock(f) {
+  const ed = state.editing;
+  if (!ed || f.in_stock == null) return f;
+  const took = state.dayData.entries
+    .filter((e) => (ed.kind === "entry" ? e.id === ed.entry.id : e.meal_log_id === ed.id) && e.food_id === f.id)
+    .reduce((a, e) => a + e.from_stock, 0);
+  return took > 1e-9 ? { ...f, in_stock: f.in_stock + took } : f;
+}
+
+/** The meal select, with ``meal`` in it even when it's gone from Settings since. */
+function setEntryMeal(meal) {
+  const sel = $("#entry-meal");
+  if (![...sel.options].some((o) => o.value === meal)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(meal)}" data-gone>${esc(mealLabel(meal))}</option>`);
+  sel.value = meal;
+}
+
+function showEditing(what) {
+  $("#editing-bar").hidden = false;
+  $("#editing-text").innerHTML = `${PENCIL} Editing ${what}. Nothing changes until you press <b>Update</b>.`;
+  $("#entry-submit").textContent = "Update";
+  renderLog();
+}
+
+/** Leaves the entry form (and the draft) as they were before the edit: nothing is saved. */
+function cancelEdit() {
+  const ed = state.editing;
+  if (!ed) return;
+  state.editing = null;
+  $("#editing-bar").hidden = true;
+  $("#entry-submit").textContent = "Add";
+  for (const o of $$("#entry-meal option[data-gone]")) o.remove();
+  if (!$("#entry-meal").value) $("#entry-meal").value = defaultMeal();
+  if (ed.kind === "log") {
+    state.draft = null;
+    $("#saved-pick").value = "";
+    renderDraft();
+  } else {
+    const form = $("#entry-form");
+    state.selectedFood = null;
+    $("#food-search").value = "";
+    $("#entry-qty").value = "";
+    for (const k of ["name", "kcal", ...MACROS.map((m) => m.key)]) form.elements[k].value = "";
+    setEatenOut(false);
+  }
+  if (state.dayData) renderLog();
+}
+
+/** ✏️ on a food logged on its own: back in the entry form as it was logged. */
+async function editEntry(id) {
+  const e = state.dayData.entries.find((x) => x.id === id);
+  if (!e) return;
+  cancelEdit();
+  if (state.draft) discardDraft();
+  let food = null;
+  try {
+    if (e.food_id != null) food = await api("GET", `/foods/${e.food_id}`);
+  } catch (err) {
+    return showError(err);
+  }
+  setEntryMode(e.food_id != null ? "catalog" : "quick");
+  state.editing = { kind: "entry", entry: e };
+  setEntryMeal(e.meal);
+  const form = $("#entry-form");
+  if (food) {
+    $("#entry-out").checked = !!e.eaten_out;
+    selectFood(food);
+    $("#entry-qty").value = e.quantity;
+    updatePreview();
+  } else {
+    form.elements.name.value = e.name;
+    form.elements.kcal.value = e.kcal;
+    for (const m of MACROS) form.elements[m.key].value = e[m.key];
+  }
+  showEditing(`“${esc(e.name)}” in ${esc(mealLabel(e.meal))} · ${esc(fmtDay(e.day))}`);
+  $("#entry-form").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  (food ? $("#entry-qty") : $("#quick-name")).focus();
+  (food ? $("#entry-qty") : $("#quick-name")).select();
+}
+
+/** ✏️ on a logged saved meal: back in its draft, with its foods as they were logged.
+ * A food logged for a meta food ("any brand") can be swapped for another of its foods. */
+async function editMealLog(id) {
+  const group = state.dayData.entries.filter((e) => e.meal_log_id === id);
+  if (!group.length) return;
+  cancelEdit();
+  const first = group[0];
+  let foods, sm;
+  try {
+    foods = await Promise.all(group.map((e) => api("GET", `/foods/${e.food_id}`)));
+    sm = first.saved_meal_id != null && state.savedMeals.some((x) => x.id === first.saved_meal_id)
+      ? await api("GET", `/saved-meals/${first.saved_meal_id}`)
+      : null;
+  } catch (err) {
+    return showError(err);
+  }
+  state.editing = { kind: "log", id, day: first.day };
+  const items = group.map((e, i) => {
+    const f = withOwnStock(foods[i]);
+    const it = itemFromFood(f, e.quantity);
+    // logged for one of the meal's "any brand" foods: offer its other foods too
+    const meta = f.meta_id != null && sm?.items.find((x) => x.is_meta && x.food_id === f.meta_id);
+    if (meta) {
+      const options = meta.options.map((o) => withOwnStock(o.id === f.id ? f : o));
+      if (!options.some((o) => o.id === f.id)) options.push(f);
+      it.pick = { id: meta.food_id, name: meta.name, options, typical: itemFromSaved(meta).per };
+    }
+    return it;
+  });
+  // logged at a number of servings of the meal as it is: the chips show it
+  let servings = 1;
+  const same = sm && sm.items.length === items.length && sm.items.every((x, i) => x.food_id === items[i].food_id || x.food_id === items[i].pick?.id);
+  const ratio = same ? items[0].quantity / sm.items[0].quantity : null;
+  const chip = same && SERVINGS.find(([f]) => Math.abs(f - ratio) < 1e-6);
+  if (chip && items.every((it, i) => Math.abs(it.quantity - servingQty({ base: sm.items[i].quantity }, chip[0])) < 1e-6)) {
+    servings = chip[0];
+    items.forEach((it, i) => (it.base = sm.items[i].quantity));
+  } else {
+    for (const it of items) it.base = it.quantity;
+  }
+  setEntryMode("saved");
+  $("#saved-pick").value = sm ? String(sm.id) : "";
+  const name = first.meal_log_name ?? sm?.name ?? "Saved meal";
+  // a meal that can be both, or one deleted since: as it was logged, changeable
+  const place = sm?.place ?? "both";
+  state.draft = { id: sm?.id ?? null, name, items, place, out: !!first.eaten_out, servings };
+  setEntryMeal(first.meal);
+  showEditing(`“${esc(name)}” in ${esc(mealLabel(first.meal))} · ${esc(fmtDay(first.day))}`);
+  renderDraft();
+  $("#draft").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  $("#draft-commit").focus();
+}
+
 // saved meal draft -------------------------------------------------------------------
 
 let draftTable;
@@ -1881,7 +2050,8 @@ function renderDraft() {
   const d = state.draft;
   $("#draft").hidden = !d;
   if (!d) return;
-  $("#draft-h").textContent = `Draft: ${d.name}`;
+  $("#draft-h").textContent = `${state.editing?.kind === "log" ? "Editing" : "Draft"}: ${d.name}`;
+  $("#draft-discard").textContent = state.editing?.kind === "log" ? "Cancel edit" : "Discard";
   renderDraftPlace();
   draftTable.render();
   updateDraftCommit();
@@ -1893,7 +2063,8 @@ function updateDraftCommit() {
   const btn = $("#draft-commit");
   renderDraftServings(); // amounts may have changed: by hand, or a food added or removed
   const sv = draftServingsLabel();
-  btn.textContent = `Log ${n} ${n === 1 ? "food" : "foods"}${sv ? ` (${sv})` : ""} to ${$("#entry-meal").value} · ${fmtDay(state.day)}${draftOut() ? " · 🍽️ eaten out" : ""}`;
+  const ed = state.editing?.kind === "log" ? state.editing : null;
+  btn.textContent = `${ed ? "Update" : "Log"} ${n} ${n === 1 ? "food" : "foods"}${sv ? ` (${sv})` : ""} ${ed ? "in" : "to"} ${$("#entry-meal").value} · ${fmtDay(ed?.day ?? state.day)}${draftOut() ? " · 🍽️ eaten out" : ""}`;
   btn.disabled = !n;
   const short = stockShortfalls(state.draft.items, draftOut());
   const warn = $("#draft-warn");
@@ -1902,6 +2073,7 @@ function updateDraftCommit() {
 }
 
 function discardDraft() {
+  if (state.editing?.kind === "log") return cancelEdit();
   state.draft = null;
   $("#saved-pick").value = "";
   renderDraft();
@@ -1934,17 +2106,21 @@ async function commitDraft() {
   }
   if (!(await confirmShortfalls(stockShortfalls(d.items, draftOut())))) return;
   const meal = $("#entry-meal").value;
+  const ed = state.editing?.kind === "log" ? state.editing : null;
   try {
-    await api("POST", "/entries/batch", {
-      day: state.day,
+    const body = {
+      day: ed?.day ?? state.day, // edited, it stays on its day
       meal,
       items: d.items.map((it) => ({ food_id: it.food_id, quantity: it.quantity })),
       saved_meal_id: state.savedMeals.some((sm) => sm.id === d.id) ? d.id : null,
       eaten_out: draftOut(),
-    });
+    };
+    if (ed) await api("PUT", `/meal-logs/${ed.id}`, body);
+    else await api("POST", "/entries/batch", body);
     const sv = draftServingsLabel();
-    toast(`Logged ${sv ? `${sv} of ` : ""}“${d.name}” to ${meal}`);
-    discardDraft();
+    toast(`${ed ? "Updated" : "Logged"} ${sv ? `${sv} of ` : ""}“${d.name}” ${ed ? "in" : "to"} ${meal}`);
+    if (ed) cancelEdit();
+    else discardDraft();
     await Promise.all([loadDay(), loadSavedMeals()]); // what's left of their foods changed
   } catch (err) {
     showError(err);
@@ -5571,6 +5747,7 @@ function wire() {
     onEatenOutChange();
   });
   $("#entry-form").addEventListener("submit", submitEntry);
+  $("#edit-cancel").addEventListener("click", cancelEdit);
   $("#entry-qty").addEventListener("input", updatePreview);
   $("#entry-meal").addEventListener("change", updateDraftCommit);
   $("#entry-out").addEventListener("change", onEatenOutChange);
@@ -5726,6 +5903,10 @@ function wire() {
       $(`#log-body [data-fold-log="${id}"]`)?.focus();
       return;
     }
+    const editE = e.target.closest("[data-edit-entry]");
+    if (editE) return editEntry(Number(editE.dataset.editEntry));
+    const editL = e.target.closest("[data-edit-log]");
+    if (editL) return editMealLog(Number(editL.dataset.editLog));
     const delLog = e.target.closest("[data-del-log]");
     if (delLog) return deleteMealLog(Number(delLog.dataset.delLog));
     const del = e.target.closest("[data-del-entry]");
