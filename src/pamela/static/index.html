@@ -330,6 +330,8 @@
             <select id="group-filter" aria-label="Only show foods in this group"><option value="">All groups</option></select>
             <button type="button" class="chip" id="hide-tags" aria-pressed="false">Hide all tags</button>
             <input type="search" id="foods-filter" placeholder="Filter…" aria-label="Filter foods">
+            <button type="button" class="chip" id="foods-clear-sel" hidden>Clear selection</button>
+            <button type="button" class="btn danger-outline" id="foods-delete" disabled>🗑️ Delete</button>
           </div>
         </div>
         <div id="foods-groups" class="foods-groups"></div>
@@ -1018,6 +1020,10 @@
           <p>🧮 A hint shows the calories your macros add up to, which helps catch typos.</p>
           <p>🔄 Editing a food updates every day you logged it on, with its new values. Deleting a
             food leaves logged days as they are.</p>
+          <p>🗑️ <b>Deleting foods.</b> Tick the foods to delete in the list (Shift+click ticks every
+            food between two; the box in a table's title ticks its whole group), then press
+            <b>Delete</b>. A dialog lists them first, highlighting with ⚠ the ones used in your data
+            (logged, in saved meals, Carts, the Fridge, the shopping list or reminders) and where.</p>
         </section>
 
         <section class="card help-card" id="help-meals" aria-labelledby="help-meals-h">

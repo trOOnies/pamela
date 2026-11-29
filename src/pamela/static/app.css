@@ -461,7 +461,18 @@ input.invalid { border-color: var(--danger); }
 .foods-table col.c-brand { width: 16%; }
 .foods-table col.c-per { width: 82px; }
 .foods-table col.c-n { width: 52px; }
-.foods-table col.c-act { width: 136px; }
+.foods-table col.c-act { width: 108px; }
+.foods-table col.c-sel { width: 30px; }
+.foods-table .sel { text-align: center; padding-inline: 4px; }
+.foods-table .sel input { margin: 0; cursor: pointer; }
+.foods-table tr.selected td { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+/* deleting foods: the list in the dialog, foods used in the data highlighted */
+.del-list { list-style: none; margin: 0 0 12px; padding: 0; max-height: 45vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.del-list li { padding: 6px 10px; line-height: 1.4; }
+.del-list li + li { border-top: 1px solid var(--border); }
+.del-list li.used { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); }
+.del-list li small { display: block; color: var(--text-2); }
+.del-list .del-warn { color: var(--warn); }
 .foods-table td { overflow-wrap: anywhere; }
 /* pills never spill into Brand: in a narrow Name column they wrap inside it */
 .foods-table td .tag, .foods-table td .meta-pill { max-width: 100%; white-space: normal; }

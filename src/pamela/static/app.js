@@ -67,6 +67,8 @@ const state = {
   foods: [],            // full catalog (Foods view)
   foodTagFilter: new Set(),
   foodSort: null, // { key, dir: 1 | -1 }; null = the API's order (most used first)
+  foodSel: new Set(),   // ids of the foods ticked in Food items, to delete together
+  foodSelAnchor: null,  // the last food ticked, where a Shift+click range starts
   hideTags: prefGet("pamela-hide-tags") === "1",
   weightUnit: ["bmi", "fat"].includes(prefGet("pamela-weight-unit")) ? prefGet("pamela-weight-unit") : "kg",
   vitamin: prefGet("pamela-vitamin") === "vit_d_ug" ? "vit_d_ug" : "b12_ug", // History's vitamins chart
@@ -2250,7 +2252,8 @@ function renderFoods() {
   $("#foods-count").textContent =
     (rows.length === state.foods.length ? `(${rows.length})` : `(${rows.length} of ${state.foods.length})`) +
     (missing ? ` · ⚠ ${missing} without kcal` : "");
-  const row = (f) => `<tr id="food-row-${f.id}" class="${f.id === state.editingFoodId ? "editing" : ""}">
+  const row = (f) => `<tr id="food-row-${f.id}" class="${f.id === state.editingFoodId ? "editing" : ""}${state.foodSel.has(f.id) ? " selected" : ""}">
+      <td class="sel"><input type="checkbox" data-sel-food="${f.id}"${state.foodSel.has(f.id) ? " checked" : ""} aria-label="Select ${esc(f.name)}"></td>
       <td>${esc(f.name)}${f.abv_pct != null ? ` <small class="abv">${fmt(f.abv_pct, 1)}% V/V</small>` : ""}${metaNote(f)}${tagPills(f)}</td>
       <td>${f.is_meta ? `<span class="muted">any brand</span>` : esc(f.brand)}${f.ean ? `<span class="ean" title="Barcode">${esc(f.ean)}</span>` : ""}</td>
       <td class="n">${fmtQty(f.basis_qty)} ${esc(f.unit)}</td>
@@ -2258,11 +2261,12 @@ function renderFoods() {
       <td class="n">${f.protein_per_100kcal == null ? `<span class="muted" title="${f.kcal == null ? "No kcal entered yet" : "Calorie-free"}">–</span>` : fmt(f.protein_per_100kcal, 1)}</td>
       ${MICROS.map((m) => `<td class="n">${f[m.key] == null ? `<span class="muted" title="Not entered yet">–</span>` : fmt(f[m.key], f[m.key] < 10 ? 2 : 1)}</td>`).join("")}
       <td class="n">${f.uses}</td>
-      <td class="act">${favButton("food", f)}${listButton(f.id, f.name)}<button type="button" class="row-btn icon" data-edit-food="${f.id}" title="Edit" aria-label="Edit ${esc(f.name)}">${PENCIL}</button><button type="button" class="row-btn del" data-del-food="${f.id}" aria-label="Delete ${esc(f.name)}">✕</button></td>
+      <td class="act">${favButton("food", f)}${listButton(f.id, f.name)}<button type="button" class="row-btn icon" data-edit-food="${f.id}" title="Edit" aria-label="Edit ${esc(f.name)}">${PENCIL}</button></td>
     </tr>`;
   const box = $("#foods-groups");
   if (!rows.length) {
     box.innerHTML = `<p class="empty-note">${state.foods.length ? "No matches" : "No foods yet - add your first one with the form."}</p>`;
+    syncFoodSelection();
     return;
   }
   if (state.foodSort) {
@@ -2281,7 +2285,7 @@ function renderFoods() {
     const arrow = sorted ? (sorted > 0 ? " ▲" : " ▼") : "";
     return `<th class="${cls}"${aria}${title ? ` title="${title}"` : ""}><button type="button" class="sort-btn" data-sort="${key}">${label}<span class="sort-arrow" aria-hidden="true">${arrow}</span></button></th>`;
   };
-  const head = `<tr>${th("name", "Name")}${th("brand", "Brand")}${th("per", "Per", "n")}${th("kcal", "kcal", "n")}${th("protein_g", "P", "n")}${th("carbs_g", "C", "n")}${th("fat_g", "F", "n")}${th("fiber_g", "Fib", "n")}${th("protein_per_100kcal", "P/100", "n", "Protein (g) per 100 kcal")}${MICROS.map((m) => th(m.key, m.short, "n", `${m.label} (${m.unit})`)).join("")}${th("uses", "Uses", "n", "Times logged in the last 90 days")}<th class="act"><span class="sr">Actions</span></th></tr>`;
+  const head = (g) => `<tr><th class="sel"><input type="checkbox" data-sel-group="${g.key}" aria-label="Select every food shown in ${esc(g.label)}"></th>${th("name", "Name")}${th("brand", "Brand")}${th("per", "Per", "n")}${th("kcal", "kcal", "n")}${th("protein_g", "P", "n")}${th("carbs_g", "C", "n")}${th("fat_g", "F", "n")}${th("fiber_g", "Fib", "n")}${th("protein_per_100kcal", "P/100", "n", "Protein (g) per 100 kcal")}${MICROS.map((m) => th(m.key, m.short, "n", `${m.label} (${m.unit})`)).join("")}${th("uses", "Uses", "n", "Times logged in the last 90 days")}<th class="act"><span class="sr">Actions</span></th></tr>`;
   // One table per group, in the vocabulary's order; foods without a group last.
   box.innerHTML = byFoodGroup(rows)
     .map(
@@ -2289,14 +2293,117 @@ function renderFoods() {
       ${groupHeading(g, list.length, `fg-${g.key || "none"}`)}
       <div class="table-wrap">
         <table class="foods-table">
-          <colgroup><col class="c-name"><col class="c-brand"><col class="c-per">${'<col class="c-n">'.repeat(7 + MICROS.length)}<col class="c-act"></colgroup>
-          <thead>${head}</thead>
+          <colgroup><col class="c-sel"><col class="c-name"><col class="c-brand"><col class="c-per">${'<col class="c-n">'.repeat(7 + MICROS.length)}<col class="c-act"></colgroup>
+          <thead>${head(g)}</thead>
           <tbody>${list.map(row).join("")}</tbody>
         </table>
       </div>
     </section>`
     )
     .join("");
+  syncFoodSelection();
+}
+
+/** The ticks, rows, group boxes and Delete button of Food items, as the selection is
+ * now; foods that left the catalog leave the selection. */
+function syncFoodSelection() {
+  const known = new Set(state.foods.map((f) => f.id));
+  for (const id of state.foodSel) if (!known.has(id)) state.foodSel.delete(id);
+  const box = $("#foods-groups");
+  for (const cb of box.querySelectorAll("[data-sel-food]")) {
+    const on = state.foodSel.has(Number(cb.dataset.selFood));
+    cb.checked = on;
+    cb.closest("tr").classList.toggle("selected", on);
+  }
+  for (const all of box.querySelectorAll("[data-sel-group]")) {
+    const boxes = [...all.closest("table").querySelectorAll("tbody [data-sel-food]")];
+    const n = boxes.filter((cb) => cb.checked).length;
+    all.checked = n > 0 && n === boxes.length;
+    all.indeterminate = n > 0 && n < boxes.length;
+  }
+  const n = state.foodSel.size;
+  const btn = $("#foods-delete");
+  btn.disabled = !n;
+  btn.textContent = n ? `🗑️ Delete ${n}` : "🗑️ Delete";
+  btn.title = n ? `Delete the ${n} selected food${n === 1 ? "" : "s"}` : "Tick foods in the list to delete them";
+  $("#foods-clear-sel").hidden = !n;
+}
+
+/** A food's tick clicked: Shift+click ticks (or unticks) every food shown from the last
+ * one ticked to this one, as in a file manager. */
+function tickFood(cb, shift) {
+  const id = Number(cb.dataset.selFood);
+  const on = cb.checked;
+  let ids = [id];
+  if (shift && state.foodSelAnchor != null) {
+    const shown = [...$("#foods-groups").querySelectorAll("[data-sel-food]")].map((x) => Number(x.dataset.selFood));
+    const a = shown.indexOf(state.foodSelAnchor), b = shown.indexOf(id);
+    if (a >= 0 && b >= 0) ids = shown.slice(Math.min(a, b), Math.max(a, b) + 1);
+  }
+  for (const x of ids) on ? state.foodSel.add(x) : state.foodSel.delete(x);
+  state.foodSelAnchor = id;
+  syncFoodSelection();
+}
+
+/** A group's box: ticks every food shown in that group, or unticks them all. */
+function tickFoodGroup(all) {
+  const ids = [...all.closest("table").querySelectorAll("tbody [data-sel-food]")].map((x) => Number(x.dataset.selFood));
+  for (const x of ids) all.checked ? state.foodSel.add(x) : state.foodSel.delete(x);
+  state.foodSelAnchor = null;
+  syncFoodSelection();
+}
+
+/** "logged 12 times · in Porridge, Pizza · in Groceries · ..." for a food that's used
+ * somewhere; "" for one that isn't. */
+function foodUsesText(u) {
+  const times = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  return [
+    u.entries && `logged ${times(u.entries, "time", "times")}`,
+    u.saved_meals.length && `in ${u.saved_meals.length === 1 ? "the saved meal" : "the saved meals"} ${u.saved_meals.map((m) => `“${esc(m)}”`).join(", ")}`,
+    u.lots && `bought in Carts (${times(u.lots, "lot", "lots")})`,
+    u.fridge && "in the Fridge",
+    u.shopping && "on the shopping list",
+    u.reminders && times(u.reminders, "reminder", "reminders"),
+    u.variants && `${times(u.variants, "food is", "foods are")} one of it`,
+  ].filter(Boolean).join(" · ");
+}
+
+async function deleteSelectedFoods() {
+  const foods = state.foods.filter((f) => state.foodSel.has(f.id)).toSorted((a, b) => collator.compare(a.name, b.name) || collator.compare(a.brand, b.brand));
+  if (!foods.length) return;
+  let uses;
+  try {
+    const q = foods.map((f) => `ids=${f.id}`).join("&");
+    uses = new Map((await api("GET", `/foods/uses?${q}`)).map((u) => [u.food_id, u]));
+  } catch (err) {
+    return showError(err);
+  }
+  const n = foods.length;
+  const used = foods.filter((f) => uses.has(f.id) && foodUsesText(uses.get(f.id)));
+  const items = foods.map((f) => {
+    const note = uses.has(f.id) ? foodUsesText(uses.get(f.id)) : "";
+    return `<li${note ? ` class="used"` : ""}>${note ? `<span class="del-warn" aria-hidden="true">⚠</span> ` : ""}<b>${esc(f.name)}</b>${f.is_meta ? ` <span class="brand-tag">any brand</span>` : f.brand ? ` <span class="brand-tag">${esc(f.brand)}</span>` : ""}${note ? `<small><span class="sr">Used: </span>${note}</small>` : ""}</li>`;
+  }).join("");
+  const ok = await confirmDialog({
+    title: `🗑️ Delete ${n === 1 ? "this food" : `these ${n} foods`}?`,
+    body: `<p>${n === 1 ? "It leaves" : "They leave"} your Food items.${used.length ? ` <b class="exit-warn">⚠ ${used.length === n ? (n === 1 ? "It's" : "All of them are") : `${used.length} of them ${used.length === 1 ? "is" : "are"}`} used in your data</b>, as highlighted.` : " None of them is used anywhere yet."}</p>
+      <ul class="del-list">${items}</ul>
+      ${used.length ? `<p>Days already logged keep their values. ${n === 1 ? "It's" : "They're"} also removed from saved meals, Carts, the Fridge, the shopping list and reminders; foods that are one of a meta food stay, just unlinked.</p>` : ""}
+      <p>This can't be undone.</p>`,
+    ok: n === 1 ? "Delete food" : `Delete ${n} foods`,
+  });
+  if (!ok) return;
+  try {
+    await api("POST", "/foods/delete", { ids: foods.map((f) => f.id) });
+    if (foods.some((f) => f.id === state.editingFoodId)) resetFoodForm();
+    state.foodSel.clear();
+    state.foodSelAnchor = null;
+    toast(n === 1 ? `${foods[0].name} deleted` : `${n} foods deleted`);
+    await loadFoods();
+    loadSavedMeals().catch(showError);
+  } catch (err) {
+    showError(err);
+  }
 }
 
 const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
@@ -2662,28 +2769,6 @@ async function toggleFavoriteFood(id) {
     renderFoods();
     $(`#food-row-${id} [data-fav-food]`)?.focus();
     toast(f.favorite ? `♥ ${f.name} is a favorite` : `${f.name} is no longer a favorite`);
-  } catch (err) {
-    showError(err);
-  }
-}
-
-async function deleteFood(id) {
-  const f = state.foods.find((x) => x.id === id);
-  if (!f) return;
-  const ok = await confirmDialog({
-    title: "🗑️ Delete this food?",
-    body: `<p><b>${esc(f.name)}</b>${f.brand ? ` <span class="brand-tag">${esc(f.brand)}</span>` : ""} leaves your Food items.
-      Days you already logged it on keep their values. It's also removed from saved meals and groceries.</p>
-      ${f.is_meta && f.variants ? `<p>The ${f.variants} food${f.variants === 1 ? "" : "s"} that ${f.variants === 1 ? "is" : "are"} one of it stay in Food items, just unlinked.</p>` : ""}
-      <p>This can't be undone.</p>`,
-    ok: "Delete food",
-  });
-  if (!ok) return;
-  try {
-    await api("DELETE", `/foods/${id}`);
-    if (state.editingFoodId === id) resetFoodForm();
-    await loadFoods();
-    loadSavedMeals().catch(showError);
   } catch (err) {
     showError(err);
   }
@@ -6050,8 +6135,17 @@ function wire() {
     if (fav) return toggleFavoriteFood(Number(fav.dataset.favFood));
     const edit = e.target.closest("[data-edit-food]");
     if (edit) return editFood(Number(edit.dataset.editFood));
-    const del = e.target.closest("[data-del-food]");
-    if (del) deleteFood(Number(del.dataset.delFood));
+    // ticks: "click" carries Shift, and the box is already (un)ticked by then
+    const cb = e.target.closest("[data-sel-food]");
+    if (cb) return tickFood(cb, e.shiftKey);
+    const all = e.target.closest("[data-sel-group]");
+    if (all) tickFoodGroup(all);
+  });
+  $("#foods-delete").addEventListener("click", deleteSelectedFoods);
+  $("#foods-clear-sel").addEventListener("click", () => {
+    state.foodSel.clear();
+    state.foodSelAnchor = null;
+    syncFoodSelection();
   });
 
   // groceries

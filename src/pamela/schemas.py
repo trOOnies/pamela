@@ -575,6 +575,25 @@ class FoodOrderIn(_In):
     items: list[FoodOrderItem] = Field(min_length=1, max_length=500)
 
 
+class FoodIdsIn(_In):
+    """Several catalog foods at once, e.g. to delete them."""
+
+    ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class FoodUses(BaseModel):
+    """Where a food is used in the data: what deleting it changes."""
+
+    food_id: int
+    entries: int = Field(0, description="Times logged, ever (those days keep their values)")
+    saved_meals: list[str] = Field([], description="Saved meals it's in, by name")
+    lots: int = Field(0, description="Lots of it bought in Carts")
+    fridge: bool = Field(False, description="It's in a Fridge sector")
+    shopping: bool = Field(False, description="It's on the shopping list")
+    reminders: int = Field(0, description="Reminders to eat it")
+    variants: int = Field(0, description="For a meta food: the foods that are one of it")
+
+
 class ActivityOrderIn(_In):
     ids: list[int] = Field(min_length=1, max_length=500)
 

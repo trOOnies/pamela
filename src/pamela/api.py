@@ -57,8 +57,10 @@ from .schemas import (
     ExpiredIn,
     FavoriteIn,
     Food,
+    FoodIdsIn,
     FoodIn,
     FoodOrderIn,
+    FoodUses,
     Fridge,
     FridgeMoveIn,
     FridgeOrderIn,
@@ -500,6 +502,61 @@ def lookup_barcode(code: str, conn: Conn, online: bool = True) -> dict:
     if product is None:
         return {"ean": ean, "source": None}
     return {"ean": ean, "source": "openfoodfacts", "draft": barcode.product_to_draft(ean, product)}
+
+
+def _food_uses(conn: sqlite3.Connection, ids: list[int]) -> list[dict]:
+    """Where each of ``ids`` is used, for the foods that exist, in the order given."""
+    ids = list(dict.fromkeys(ids))
+    marks = ", ".join("?" * len(ids))
+    found = {r["id"] for r in conn.execute(f"SELECT id FROM foods WHERE id IN ({marks})", ids)}
+    out = {i: {"food_id": i, "saved_meals": []} for i in ids if i in found}
+
+    counted = (
+        ("entries", "food_entries", "food_id"),
+        ("lots", "stock_lots", "food_id"),
+        ("fridge", "fridge_places", "food_id"),
+        ("shopping", "shopping_items", "food_id"),
+        ("reminders", "reminders", "food_id"),
+        ("variants", "foods", "meta_id"),
+    )
+    for key, table, col in counted:
+        for r in conn.execute(
+            f"SELECT {col} AS food_id, COUNT(*) AS n FROM {table} "
+            f"WHERE {col} IN ({marks}) GROUP BY {col}",
+            ids,
+        ):
+            out[r["food_id"]][key] = r["n"]
+    for r in conn.execute(
+        f"""SELECT DISTINCT i.food_id, m.name FROM saved_meal_items i
+            JOIN saved_meals m ON m.id = i.saved_meal_id
+            WHERE i.food_id IN ({marks}) ORDER BY m.name COLLATE NOCASE""",
+        ids,
+    ):
+        out[r["food_id"]]["saved_meals"].append(r["name"])
+    for u in out.values():
+        u["fridge"], u["shopping"] = bool(u.get("fridge")), bool(u.get("shopping"))
+    return list(out.values())
+
+
+@router.get("/foods/uses", response_model=list[FoodUses])
+def food_uses(
+    conn: Conn, ids: Annotated[list[int], Query(min_length=1, max_length=1000)]
+) -> list[dict]:
+    """Where each food is used, to say what deleting it changes. Unknown ids are left out."""
+    return _food_uses(conn, ids)
+
+
+@router.post("/foods/delete", status_code=status.HTTP_204_NO_CONTENT)
+def delete_foods(body: FoodIdsIn, conn: Conn) -> Response:
+    """Several foods deleted at once, as one food is: all of them, or none if any is
+    not found."""
+    ids = list(dict.fromkeys(body.ids))
+    marks = ", ".join("?" * len(ids))
+    if conn.execute(f"DELETE FROM foods WHERE id IN ({marks})", ids).rowcount != len(ids):
+        conn.rollback()
+        raise _not_found("food")
+    _drop_empty_carts(conn)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/foods/{food_id}", response_model=Food)
