@@ -269,6 +269,7 @@
           <p class="hint span2 only-meta" hidden>Enter typical values: they estimate the meals that list it.
             When you log one of those meals, you pick which of its foods you used. To add a food to it,
             pick it under <b>One of</b> in that food's form.</p>
+          <div class="span2 only-meta"><div class="meta-members" id="meta-members" hidden></div></div>
           <div class="field span2 ean-field not-meta">
             <span id="ean-label">Barcode (EAN) <small>(optional)</small></span>
             <div class="ean-row">
@@ -328,6 +329,7 @@
           <div class="filters">
             <div class="chips tag-filter" id="tag-filter" role="group" aria-label="Only show foods that are"></div>
             <select id="group-filter" aria-label="Only show foods in this group"><option value="">All groups</option></select>
+            <select id="meta-filter" aria-label="Only show meta foods, or one meta food and its foods"><option value="">Meta or not</option></select>
             <button type="button" class="chip" id="hide-tags" aria-pressed="false">Hide all tags</button>
             <input type="search" id="foods-filter" placeholder="Filter…" aria-label="Filter foods">
             <button type="button" class="chip" id="foods-clear-sel" hidden>Clear selection</button>
@@ -530,7 +532,10 @@
       <section class="card" aria-labelledby="sm-list-h">
         <div class="card-head">
           <h2 id="sm-list-h">Meals <span class="count" id="sm-count"></span></h2>
-          <label class="chip-check"><input type="checkbox" id="sm-only-ready"><span>Only what I can make now</span></label>
+          <div class="filters">
+            <label class="chip-check"><input type="checkbox" id="sm-only-ready"><span>Only what I can make now</span></label>
+            <input type="search" id="sm-filter" placeholder="Search meals…" aria-label="Search meals by name, food, tag or recipe">
+          </div>
         </div>
         <div class="sm-list" id="sm-list"></div>
       </section>
@@ -964,7 +969,9 @@
             Copy the values from the label once, and the barcode will find it next time.</p>
           <p>🔀 <b>Meta foods.</b> A kind of food with no brand, like <i>mozzarella cheese</i>: tick
             <i>Meta food</i> and enter typical values. Then, in each real food's form, pick it under
-            <b>One of</b> (they have to share the unit, like g). A meal can list a meta food, and when
+            <b>One of</b> (they have to share the unit, like g). Editing a meta food lists its foods,
+            and <b>Unlink all</b> (after asking) makes them foods of their own again. The <i>Meta or not</i> filter above
+            the list shows only meta foods, only the others, or one meta food with its foods. A meal can list a meta food, and when
             you log that meal you pick which one you used. Meta foods can't be logged on their own or
             bought: their foods are.</p>
           <p>♥ <b>Favorites.</b> Press the heart on a food's row to make it a favorite, and again to
@@ -1032,6 +1039,8 @@
             <b>☆ save</b> on a meal in the Day tab. <i>Usually for</i> takes any number of meals (none means any meal), and using it in the Day tab picks one of them for you. The
             tags show what all its foods have in common. In the Day tab they're under
             <b>Saved meal</b>.</p>
+          <p>🔎 <b>Search.</b> The box at the top of the list finds meals by their name, their foods
+            (and the brands of a meta food's foods), their tags or words in their recipe.</p>
           <p>📝 <b>Recipe.</b> Each meal can hold a recipe as free text: steps, times, tips. Open
             <i>📝 Recipe</i> on its card to read it.</p>
           <p>🛒 <b>Can I make it?</b> Each card compares the meal with your groceries: ✓ next to the

@@ -586,6 +586,19 @@ def update_food(food_id: int, food: FoodIn, conn: Conn) -> dict:
     return _food_row(conn, food_id)
 
 
+@router.post("/foods/{food_id}/unlink", response_model=Food)
+def unlink_meta_food(food_id: int, conn: Conn) -> dict:
+    """Unlink every food that is one of a meta food: each stays in the catalog, with
+    its values and group, as a food of its own. Meals listing the meta food keep it."""
+    if not _food_row(conn, food_id)["is_meta"]:
+        raise HTTPException(UNPROCESSABLE, "only a meta food has foods to unlink")
+    conn.execute(
+        "UPDATE foods SET meta_id = NULL, updated_at = datetime('now') WHERE meta_id = ?",
+        (food_id,),
+    )
+    return _food_row(conn, food_id)
+
+
 @router.put("/foods/{food_id}/favorite", response_model=Food)
 def favorite_food(food_id: int, body: FavoriteIn, conn: Conn) -> dict:
     """Favorites are listed first, in the Foods tab and in every food search."""

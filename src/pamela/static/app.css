@@ -512,7 +512,7 @@ th[aria-sort] { color: var(--text); }
 .foods-table tr.flash td { animation: row-flash 1.8s ease-out; }
 @keyframes row-flash { from { background: var(--accent-2-soft); } }
 @media (prefers-reduced-motion: reduce) { .foods-table tr.flash td { animation-duration: .01s; } }
-#group-filter { width: auto; max-width: 220px; }
+#group-filter, #meta-filter { width: auto; max-width: 220px; }
 .ean { display: block; font: .75rem ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; color: var(--text-3); }
 .food-form .with-unit input { width: 100%; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
@@ -523,9 +523,12 @@ th[aria-sort] { color: var(--text); }
   .food-form .btn.span2 { justify-self: start; }
 }
 .hint { margin: 0; color: var(--text-2); font-size: .85rem; }
+.meta-members { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.meta-members .hint { flex: 1 1 240px; }
 .preview:empty, .hint:empty { display: none; }
 .count { color: var(--text-3); font-weight: 400; font-size: .9rem; }
 #foods-filter { width: 240px; }
+#sm-filter { width: 200px; }
 .foods-table tr.editing td, .at-table tr.editing td { background: var(--accent-2-soft); }
 
 /* --- saved meals view ------------------------------------------------- */

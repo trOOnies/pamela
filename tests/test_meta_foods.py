@@ -145,3 +145,18 @@ def test_exit_page_says_goodbye_then_stops(settings):
 def test_greeting_by_time_of_day():
     assert "night" in _greeting(2) and "night" in _greeting(23)
     assert "day" in _greeting(8) and "evening" in _greeting(20)
+
+
+def test_unlink_all_foods_of_a_meta_food(client):
+    m = meta(client)
+    a = food(client, "Mozzarella", brand="Dia", meta_id=m["id"])
+    food(client, "Mozzarella", brand="La Paulina", meta_id=m["id"])
+    other = meta(client, "Tomato sauce")
+    b = food(client, "Pomarola", meta_id=other["id"])
+    r = client.post(f"/api/foods/{m['id']}/unlink")
+    assert r.status_code == 200, r.text
+    assert r.json()["variants"] == 0
+    assert client.get(f"/api/foods/{a['id']}").json()["meta_id"] is None
+    assert client.get(f"/api/foods/{b['id']}").json()["meta_id"] == other["id"]  # untouched
+    assert client.post(f"/api/foods/{a['id']}/unlink").status_code == 422  # not a meta food
+    assert client.post("/api/foods/99999/unlink").status_code == 404

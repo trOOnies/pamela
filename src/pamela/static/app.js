@@ -146,6 +146,8 @@ function fmtQty(n) {
 const fold = (t) => String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** The words of a filter box, folded. */
 const searchWords = (input) => fold(input.value).split(/\s+/).filter(Boolean);
+/** "1 food is" / "3 foods are". */
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /** Minutes as "7:30". */
 function fmtSleep(min) {
   if (min == null) return "–";
@@ -2222,6 +2224,7 @@ async function loadFoods() {
     updateMetaLock(); // the meta food picked in the form may have a new group
     $("#brand-options").innerHTML = brands.map((b) => `<option value="${esc(b)}">`).join("");
     renderFoods();
+    renderMetaMembers();
     if (state.focusRow != null) goToFood(state.focusRow);
     state.focusRow = null;
   } catch (err) {
@@ -2244,7 +2247,10 @@ function renderFoods() {
   const words = searchWords($("#foods-filter"));
   const tags = [...state.foodTagFilter];
   const group = $("#group-filter").value;
+  const meta = $("#meta-filter").value;
+  const metaOk = (f) => !meta || (meta === "meta" ? f.is_meta : meta === "plain" ? !f.is_meta : f.id === +meta || f.meta_id === +meta);
   const rows = state.foods.filter((f) => {
+    if (!metaOk(f)) return false;
     const hay = fold(`${f.name} ${f.brand} ${f.ean ?? ""} ${f.meta_name ?? ""}`);
     return words.every((w) => hay.includes(w)) && tags.every((t) => f[t]) && (!group || f.food_group === group);
   }).map(per100);
@@ -2441,6 +2447,17 @@ function fillMetaSelect() {
   sel.innerHTML = `<option value="">${metas.length ? "None" : "None (no meta foods yet)"}</option>` +
     metas.map((f) => `<option value="${f.id}">🔀 ${esc(f.name)} (${esc(f.unit)})</option>`).join("");
   sel.value = metas.some((f) => String(f.id) === prev) ? prev : "";
+  fillMetaFilter();
+}
+
+/** The catalog's meta filter: only meta foods, only the others, or one meta food and its foods. */
+function fillMetaFilter() {
+  const sel = $("#meta-filter");
+  const prev = sel.value;
+  const metas = state.foods.filter((f) => f.is_meta).sort((a, b) => collator.compare(a.name, b.name));
+  sel.innerHTML = `<option value="">Meta or not</option><option value="meta">🔀 Only meta foods</option><option value="plain">Not meta foods</option>` +
+    (metas.length ? `<optgroup label="A meta food and its foods">${metas.map((f) => `<option value="${f.id}">🔀 ${esc(f.name)} (${f.variants})</option>`).join("")}</optgroup>` : "");
+  sel.value = [...sel.options].some((o) => o.value === prev) ? prev : "";
 }
 
 // What a new food takes from the meta food picked under "One of". The user can still
@@ -2530,6 +2547,7 @@ function goToFood(id) {
   if (!document.getElementById(`food-row-${id}`)) {
     $("#foods-filter").value = "";
     $("#group-filter").value = "";
+    $("#meta-filter").value = "";
     state.foodTagFilter.clear();
     for (const chip of $$("#tag-filter [data-tag]")) chip.setAttribute("aria-pressed", "false");
     renderFoods();
@@ -2602,6 +2620,7 @@ function resetFoodForm() {
   $("#food-submit").textContent = "Save food";
   $("#food-cancel").hidden = true;
   setEanStatus("");
+  renderMetaMembers();
   updateKcalHint();
   updateFoodFormKind();
   renderFoods();
@@ -2631,7 +2650,45 @@ function editFood(id) {
   $("#food-cancel").hidden = false;
   setEanStatus("");
   renderFoods();
+  renderMetaMembers();
   $("#food-form").elements.name.focus();
+}
+
+/** In a meta food's edit form: the foods that are one of it, and a button to unlink them all. */
+function renderMetaMembers() {
+  const box = $("#meta-members");
+  const id = state.editingFoodId;
+  const m = id != null && state.foods.find((x) => x.id === id);
+  const members = m?.is_meta ? state.foods.filter((f) => f.meta_id === id) : [];
+  box.hidden = !members.length;
+  box.innerHTML = members.length
+    ? `<p class="hint">🔗 ${plural(members.length, "food is", "foods are")} one of it:
+        ${members.map((f) => esc(f.brand ? `${f.name} (${f.brand})` : f.name)).join(", ")}.</p>
+       <button type="button" class="btn danger-outline" id="meta-unlink">Unlink all</button>`
+    : "";
+}
+
+async function unlinkMetaMembers() {
+  const id = state.editingFoodId;
+  const m = state.foods.find((x) => x.id === id);
+  const members = state.foods.filter((f) => f.meta_id === id);
+  if (!m || !members.length) return;
+  const ok = await confirmDialog({
+    title: `Unlink every food from “${m.name}”?`,
+    body: `<p>${plural(members.length, "food stops", "foods stop")} being one of 🔀 <b>${esc(m.name)}</b>:</p>
+      <ul>${members.map((f) => `<li>${esc(f.name)}${f.brand ? ` <small>(${esc(f.brand)})</small>` : ""}</li>`).join("")}</ul>
+      <p>They stay in the catalog as they are. Meals that list ${esc(m.name)} keep it, but until a
+        food is one of it again there's nothing to pick when you log them.</p>`,
+    ok: "Unlink all",
+  });
+  if (!ok) return;
+  try {
+    await api("POST", `/foods/${id}/unlink`);
+    toast(`${plural(members.length, "food", "foods")} unlinked from ${m.name}`);
+    await loadFoods();
+  } catch (err) {
+    showError(err);
+  }
 }
 
 /** Compares entered kcal with 4/4/9 kcal per gram of protein/carbs/fat. */
@@ -4169,14 +4226,22 @@ function availability(sm) {
 function renderSavedMeals() {
   const all = state.savedMeals;
   const onlyReady = $("#sm-only-ready").checked;
-  const list = onlyReady ? all.filter((sm) => sm.can_make) : all;
+  const words = searchWords($("#sm-filter"));
+  const tagLabel = (k) => allTags().find((t) => t.key === k)?.label ?? k;
+  const hay = (sm) => fold([
+    sm.name, sm.recipe ?? "", ...(sm.tags ?? []).map(tagLabel),
+    ...sm.items.flatMap((it) => [it.name, it.brand ?? "", ...(it.options ?? []).flatMap((f) => [f.name, f.brand ?? ""])]),
+  ].join(" "));
+  const list = all.filter((sm) => (!onlyReady || sm.can_make) && (!words.length || words.every((w) => hay(sm).includes(w))));
   const ready = all.filter((sm) => sm.can_make).length;
-  $("#sm-count").textContent = onlyReady ? `(${list.length} of ${all.length})` : `(${all.length})`;
+  $("#sm-count").textContent = list.length === all.length ? `(${all.length})` : `(${list.length} of ${all.length})`;
   $("#sm-only-ready").nextElementSibling.textContent = `Only what I can make now${all.length ? ` (${ready})` : ""}`;
   if (!list.length) {
-    $("#sm-list").innerHTML = all.length
-      ? `<p class="empty-note">Your groceries aren't enough for any of your meals right now.</p>`
-      : `<p class="empty-note">No meals yet. Add foods with the form, or press <b>☆ save</b> on a meal in the Day tab.</p>`;
+    $("#sm-list").innerHTML = !all.length
+      ? `<p class="empty-note">No meals yet. Add foods with the form, or press <b>☆ save</b> on a meal in the Day tab.</p>`
+      : words.length
+      ? `<p class="empty-note">No meal${onlyReady ? " you can make now" : ""} matches “${esc($("#sm-filter").value.trim())}”.</p>`
+      : `<p class="empty-note">Your groceries aren't enough for any of your meals right now.</p>`;
     return;
   }
   $("#sm-list").innerHTML = list
@@ -4214,8 +4279,9 @@ function renderSavedMeals() {
 
 /** Scrolls to a meal's card and flashes it, showing all meals if the filter hides it. */
 function goToMeal(id) {
-  if (!document.getElementById(`sm-card-${id}`) && $("#sm-only-ready").checked) {
+  if (!document.getElementById(`sm-card-${id}`) && ($("#sm-only-ready").checked || $("#sm-filter").value)) {
     $("#sm-only-ready").checked = false; // just for now: the saved preference stays
+    $("#sm-filter").value = "";
     renderSavedMeals();
   }
   const card = document.getElementById(`sm-card-${id}`);
@@ -6100,9 +6166,13 @@ function wire() {
   });
   $("#food-cancel").addEventListener("click", resetFoodForm);
   $("#food-is-meta").addEventListener("change", updateMetaLock);
+  $("#meta-members").addEventListener("click", (e) => {
+    if (e.target.closest("#meta-unlink")) unlinkMetaMembers();
+  });
   $("#food-meta").addEventListener("change", fillFromMeta);
   $("#foods-filter").addEventListener("input", renderFoods);
   $("#group-filter").addEventListener("change", renderFoods);
+  $("#meta-filter").addEventListener("change", renderFoods);
   $("#ean-status").addEventListener("click", (e) => {
     const edit = e.target.closest("[data-edit-food]");
     if (edit) editFood(Number(edit.dataset.editFood));
@@ -6297,6 +6367,7 @@ function wire() {
     renderSavedMeals();
   });
   $("#sm-only-ready").checked = prefGet("pamela-meals-ready") === "1";
+  $("#sm-filter").addEventListener("input", renderSavedMeals);
   $("#sm-list").addEventListener("click", (e) => {
     const fav = e.target.closest("[data-fav-sm]");
     if (fav) return toggleFavoriteMeal(Number(fav.dataset.favSm));
