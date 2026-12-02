@@ -183,7 +183,7 @@ def test_eating_takes_from_sectors_by_priority(client):
     change(client, entry, milk["id"], 100)
     assert spots() == ([("Milk", 200)], [("Milk", 700)])
 
-    # a saved meal's foods follow the same order
+    # a meal's foods follow the same order
     r = client.post(
         "/api/entries/batch",
         json={"day": D[1], "meal": "Dinner", "items": [{"food_id": milk["id"], "quantity": 250}]},
@@ -221,7 +221,7 @@ def test_deleting_what_was_eaten_puts_it_back(client):
     assert fridge(client)["Shelf"] == [("Milk", 300)]
     client.delete(f"/api/entries/{entry}")
 
-    # a logged saved meal, a cleared day, a wiped food log: all put it back
+    # a logged meal, a cleared day, a wiped food log: all put it back
     items = [{"food_id": milk["id"], "quantity": 350}]
     sm = client.post("/api/saved-meals", json={"name": "Glass", "items": items}).json()
     batch = {"day": D[1], "meal": "Dinner", "saved_meal_id": sm["id"], "items": items}
@@ -516,3 +516,30 @@ def test_on_foot_activities_count_towards_steps(client):
     client.post("/api/activities", json=yoga)
     h = client.get("/api/history", params={"start": other, "end": other}).json()[0]
     assert (h["steps"], h["steps_estimated"]) == (None, False)
+
+
+def test_taking_out_of_a_sector(client, oats):
+    buy(client, oats["id"], 300, day=D[6])
+    buy(client, oats["id"], 200, day=D[5])
+    shelf = sector(client, "Shelf")
+    move(client, oats["id"], None, shelf, 250)
+
+    def take(body, status=200):
+        r = client.post("/api/fridge/take-out", json={"food_id": oats["id"], "day": D[1]} | body)
+        assert r.status_code == status, r.text
+        return r.json()
+
+    # from the shelf: the shelf has less, what's in no sector stays
+    fr = take({"sector_id": shelf, "quantity": 100})
+    assert where(fr) == {"Shelf": [("Rolled oats", 150)], None: [("Rolled oats", 250)]}
+    # the first cart (oldest, no dates) is used first
+    lots = client.get("/api/groceries").json()["items"][0]["lots"]
+    assert [(lot["remaining"], lot["expired"]) for lot in lots] == [(200, 100), (200, 0)]
+    # someone else ate what's in no sector
+    fr = take({"sector_id": None, "quantity": None, "kind": "others"})
+    assert where(fr) == {"Shelf": [("Rolled oats", 150)], None: []}
+    take({"sector_id": shelf, "quantity": 151}, status=422)  # more than is there
+    take({"sector_id": shelf, "quantity": 10, "day": D[9]}, status=422)  # before it was bought
+    take({"sector_id": None, "quantity": 10}, status=422)  # nothing there
+    fr = take({"sector_id": shelf, "quantity": None})
+    assert fr["sectors"][0]["foods"] == []

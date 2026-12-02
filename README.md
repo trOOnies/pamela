@@ -41,11 +41,15 @@ included. Ctrl+C in the terminal still works too.
   Meals named Breakfast, Lunch, Dinner and Snack show 🌅 ☀️ 🌙 🍪.
   Foods with a serving or package size offer quick portions (*1 serving*, *½ pack*…), and a
   food in stock offers *All that's left*. Logging more of a food than is left in stock (on its
-  own or in a saved meal, where each food also offers *All that's left*) shows an amber warning and asks first; it's still allowed, since
+  own or in a meal, where each food also offers *All that's left*) shows an amber warning and asks first; it's still allowed, since
   the stock isn't always up to date.
-  *Saved meal* mode loads a saved meal as an editable draft that is only logged when you
+  *Meal* mode loads a meal as an editable draft that is only logged when you
   press *Log*; the log then shows it as one group (its foods under it, foldable) that can be
-  deleted whole. The *Check-in* card holds daily steps, sleep, body weight (kg), body fat (%)
+  deleted whole. Or press *🍱 Keep in stock* to keep what you made for later, as so many
+  servings (in a Fridge sector, with an optional expiry date): a homemade one takes its foods
+  from the stock right then, one that isn't (takeaway, leftovers) takes nothing. Meals in stock
+  come first in the same picker; eating some of one logs its servings (each food's share)
+  without taking anything more from the stock. The *Check-in* card holds daily steps, sleep, body weight (kg), body fat (%)
   and mood (with feelings), plus any ailments (from food, activity or the weather: diarrhea,
   sore muscles, shivers…); *Notes* holds a few optional words on how the day went.
   Calorie estimates for activities use the latest weight logged on or before that day.
@@ -78,6 +82,10 @@ included. Ctrl+C in the terminal still works too.
   spent and what was thrown out in the last 30 days. *In stock* shows where each food is in
   Fridge. Foods past their date get a red warning on top of Stock and Fridge, linking to
   their row in *In stock*.
+  *Meals in stock* (on top of Stock) lists the meals you made and kept for later, with the
+  servings left, when they were made, where they are and when they expire: eat one (opens the
+  Day tab), edit it (name, servings, sector, expiry), throw out some or all of what's left (with an undo), or
+  delete one made by mistake, which puts its foods back.
 - **Fridge**: sectors that mirror where you keep food at home (shelves, door, freezer
   drawers, pantry…), in your own order. Put each food in stock in a sector, all of it or
   part: a food can be split over several sectors, each with its share. New purchases land in
@@ -86,8 +94,12 @@ included. Ctrl+C in the terminal still works too.
   out comes from *Not in a sector* first, then the newest shares. A food that runs out leaves
   its sectors. Tick foods as you check them against the real fridge (ticks are kept in the
   browser until *Start a new check*, and a tick goes by itself once the amount there changes).
+  Meals in stock sit in a sector (or none) too, and move whole. 🗑️ next to a food (or a meal)
+  throws out some of what's in that sector, or says someone else ate it, with the same dialog
+  as *Take out* in Stock: it leaves that sector, and the carts used first (soonest expiry, then
+  oldest).
   The form for new sectors is at the bottom.
-- **Meals** (saved meals): fixed mixes of catalog foods (or *☆ save* a meal from the Day tab),
+- **Meals**: fixed mixes of catalog foods (or *☆ save* a meal from the Day tab),
   each with an optional recipe as free text. Each meal says whether your stock holds enough of
   every food, and what's missing and how much; *+ Buy missing* puts that in the cart, and
   *Only what I can make now* filters the list.

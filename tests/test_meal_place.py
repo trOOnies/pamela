@@ -1,4 +1,4 @@
-"""Saved meals are homemade, eaten out, or either (asked each time they're logged)."""
+"""Meals are homemade, eaten out, or either (asked each time they're logged)."""
 
 from __future__ import annotations
 

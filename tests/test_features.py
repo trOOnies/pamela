@@ -1,4 +1,4 @@
-"""Barcodes, diet tags and portions; saved meals; activity types; daily metrics."""
+"""Barcodes, diet tags and portions; meals; activity types; daily metrics."""
 
 from __future__ import annotations
 
@@ -235,7 +235,7 @@ def test_brands_are_distinct_and_most_used_first(client):
     assert client.get("/api/brands").json() == ["Check", "Arcor"]
 
 
-# --- saved meals -------------------------------------------------------------
+# --- meals -------------------------------------------------------------
 
 
 def test_saved_meal_crud_and_tags(client, oats):
@@ -271,7 +271,7 @@ def test_saved_meal_crud_and_tags(client, oats):
     assert len(r.json()["items"]) == 1
     assert client.get("/api/saved-meals").json()[0]["totals"]["kcal"] == pytest.approx(125)
 
-    # deleting a food drops it from saved meals
+    # deleting a food drops it from meals
     client.delete(f"/api/foods/{milk['id']}")
     assert client.get(f"/api/saved-meals/{sm['id']}").json()["items"] == []
 
@@ -314,7 +314,7 @@ def test_batch_entries_log_a_modified_saved_meal(client, oats):
     )
     assert r.status_code == 201, r.text
     assert [(e["name"], e["quantity"]) for e in r.json()] == [("Rolled oats", 30)]
-    # ...and the saved meal is untouched
+    # ...and the meal is untouched
     assert len(client.get(f"/api/saved-meals/{sm['id']}").json()["items"]) == 2
 
     # all or nothing
@@ -656,7 +656,7 @@ def test_wipe_selected_kinds(client, oats):
     d = client.get(f"/api/days/{DAY}").json()
     assert d["activities"] == [] and len(d["entries"]) == 1 and d["metrics"]["steps"] == 5000
 
-    # wiping the catalog keeps logged entries, and drops saved meals and carts left empty
+    # wiping the catalog keeps logged entries, and drops meals and carts left empty
     r = client.post("/api/wipe", json={"what": ["foods"]})
     assert r.json()["counts"] == {"foods": 1, "saved_meals": 1, "groceries": 0}
     d = client.get(f"/api/days/{DAY}").json()

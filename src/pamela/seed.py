@@ -1,7 +1,7 @@
 """Fill an empty database with mock data: ``python -m pamela.seed`` (or ``make seed``).
 
 Meant for a first look around the app before logging real data. It refuses to touch a
-database that already holds foods, log entries, activities, check-ins or saved meals.
+database that already holds foods, log entries, activities, check-ins or meals.
 The data is the same on every run (fixed random seed), ending today.
 """
 
@@ -197,10 +197,10 @@ def seed(conn: sqlite3.Connection, meal_names: list[str], weight_kg: float,
     known_feelings = {k for group in FEELING_GROUPS.values() for k in group}
 
     counts = dict.fromkeys(
-        ("foods", "saved meals", "entries", "activities", "check-ins", "weigh-ins", "notes"), 0
+        ("foods", "meals", "entries", "activities", "check-ins", "weigh-ins", "notes"), 0
     )
     logged_weight = weight_kg  # what calorie estimates use until the first weigh-in
-    counts["foods"], counts["saved meals"] = len(foods), len(SAVED_MEALS)
+    counts["foods"], counts["meals"] = len(foods), len(SAVED_MEALS)
 
     for offset in range(days):
         day = start + dt.timedelta(days=offset)

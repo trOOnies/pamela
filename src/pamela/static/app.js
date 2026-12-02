@@ -58,6 +58,7 @@ const state = {
   vocab: null,          // diet tags, moods and feelings (labels come from the backend)
   activityTypes: [],
   savedMeals: [],
+  stockedMeals: [],     // meals made and kept in stock, with servings left (GET /stocked-meals)
   profile: null,        // { gender, height_cm, last_weight, estimate_weight_kg }
   targets: [],          // per target: { key, label, unit, max, periods: [{ start, value }] }
   targetEdit: null,     // target being edited: { key, mode: "single" | "periods", periods }
@@ -79,13 +80,14 @@ const state = {
   offDraft: false,      // the new food form was filled from Open Food Facts (per serving)
   editingActivityId: null,
   selectedFood: null,   // food chosen in the entry form
-  editing: null,        // what's logged being edited in the entry form or draft: { kind: "entry", entry } | { kind: "log", id, day }
-  draft: null,          // saved meal being prepared for logging: { id, name, items }
-  foldedLogs: new Set(), // meal logs (saved meals as logged) shown folded in the Day log
+  editing: null,        // what's logged being edited: { kind: "entry", entry } | { kind: "log", id, day } | { kind: "portion", id, day }
+  draft: null,          // meal being prepared for logging (or for the stock): { id, name, items }
+  eating: null,         // meal in stock being eaten: { sm, servings, avail }
+  foldedLogs: new Set(), // meal logs (meals as logged) shown folded in the Day log
   logSel: new Set(), // Day: grips selected in the food log ("e:<entry id>", "l:<meal log id>")
   actSel: new Set(), // Day: grips selected in the activities ("a:<id>")
   selDay: null, // the day those selections are on
-  smItems: [],          // items of the saved meal in the editor
+  smItems: [],          // items of the meal in the editor
   editingSavedMealId: null,
   editingTypeId: null,
   reminders: [],        // GET /reminders (Settings)
@@ -317,8 +319,9 @@ function targetOn(periods, iso) {
   return v;
 }
 
+/** The meals (Catalog › Meals) and the meals in stock: the Day tab's meal picker lists both. */
 async function loadSavedMeals() {
-  state.savedMeals = await api("GET", "/saved-meals");
+  [state.savedMeals, state.stockedMeals] = await Promise.all([api("GET", "/saved-meals"), api("GET", "/stocked-meals")]);
   fillSavedPick();
 }
 
@@ -349,7 +352,7 @@ function usualMealsTicked() {
 function setUsualMeals(names) {
   for (const x of $$("#sm-default-meals input")) x.checked = names.includes(x.value);
 }
-/** A saved meal's usual meals that still exist in the settings. */
+/** A meal's usual meals that still exist in the settings. */
 function usualMeals(sm) {
   return sm.default_meals.filter((m) => state.config.meals.names.includes(m));
 }
@@ -614,7 +617,7 @@ function stockMeta(f) {
     : `<span class="stock-meta none" title="None left in stock"> · 🛒 none</span>`;
 }
 
-// --- editable item tables (saved meal draft and editor) ---------------------------
+// --- editable item tables (meal draft and editor) ---------------------------
 
 /** A food's macros per 1 unit (a missing kcal counts as 0). */
 function perUnit(f) {
@@ -626,13 +629,13 @@ function perUnit(f) {
 function itemFromFood(f, quantity) {
   return { food_id: f.id, name: f.name, brand: f.brand, unit: f.unit, is_meta: !!f.is_meta, per: perUnit(f), quantity: quantity ?? f.serving_qty ?? f.basis_qty, stock: f.in_stock ?? null };
 }
-/** A saved meal item (macros already scaled to its quantity) as an item. */
+/** A meal item (macros already scaled to its quantity) as an item. */
 function itemFromSaved(it) {
   const per = { kcal: it.kcal / it.quantity };
   for (const m of MACROS) per[m.key] = it[m.key] / it.quantity;
   return { food_id: it.food_id, name: it.name, brand: it.brand, unit: it.unit, is_meta: !!it.is_meta, per, quantity: it.quantity, stock: it.stocked ? it.in_stock : null };
 }
-/** A saved meal item about to be logged. A meta food needs one of its foods picked
+/** A meal item about to be logged. A meta food needs one of its foods picked
  * first (``pick``): until then it has no food_id and shows its typical values. */
 function itemToLog(it) {
   const item = itemFromSaved(it);
@@ -934,6 +937,7 @@ async function loadDay() {
     renderNote();
     renderActivities();
     renderDraft();
+    renderEat();
     renderDayReminders();
   } catch (err) {
     showError(err);
@@ -1027,7 +1031,7 @@ function renderLog() {
     const canSave = rows.some((e) => e.food_id != null);
     const btns =
       (canAdd ? `<button type="button" class="row-btn add-to" data-add-meal="${esc(meal)}">+ add</button>` : "") +
-      (canSave ? `<button type="button" class="row-btn add-to" data-save-meal="${esc(meal)}" title="Keep these foods as a saved meal">☆ save</button>` : "");
+      (canSave ? `<button type="button" class="row-btn add-to" data-save-meal="${esc(meal)}" title="Keep these foods as a meal, in Catalog › Meals">☆ save</button>` : "");
     html += `<tr class="meal-head" data-bucket="${esc(meal)}"><td>${esc(mealLabel(meal))}</td><td class="n head-btns">${btns}</td>${
       rows.length ? macroCells(sub) : '<td colspan="5"></td>'
     }<td></td></tr>`;
@@ -1042,7 +1046,8 @@ function renderLog() {
         const t = all ? "Taken from your stock" : `${fmtQty(e.from_stock)} ${e.unit} of it taken from your stock`;
         amount = `<span class="from-stock${all ? "" : " part"}" title="${esc(t)}" aria-label="${esc(t)}">🛒</span> ${amount}`;
       }
-      const qtyAttrs = e.food_id != null ? ` class="n qty" data-edit-qty="${e.id}" title="Click to change amount"` : ' class="n"';
+      // a food eaten from a meal in stock changes with its servings (the meal's pencil)
+      const qtyAttrs = e.food_id != null && !e.from_stocked_meal ? ` class="n qty" data-edit-qty="${e.id}" title="Click to change amount"` : ' class="n"';
       const key = `e:${e.id}`;
       const item = inGroup ? ` data-item="l:${e.meal_log_id}"` : ` data-item="${key}"`;
       const editing = state.editing?.kind === "entry" ? state.editing.entry.id === e.id : inGroup && isEditingLog(e.meal_log_id);
@@ -1056,7 +1061,7 @@ function renderLog() {
         <td class="act">${edit}<button type="button" class="row-btn del" data-del-entry="${e.id}" title="Delete" aria-label="Delete ${esc(e.name)}">✕</button></td>
       </tr>`;
     };
-    // a saved meal as logged shows as one group, where its first food was logged
+    // a meal as logged shows as one group, where its first food was logged
     const shown = new Set();
     for (const e of rows) {
       if (e.meal_log_id == null) {
@@ -1082,7 +1087,7 @@ function renderLog() {
 }
 
 /** The food log as sortable items: per meal, the foods logged on their own ("e:<id>")
- * and the saved meals logged ("l:<meal log id>"), in the order shown. */
+ * and the meals logged ("l:<meal log id>"), in the order shown. */
 function logLayout() {
   const { entries } = state.dayData;
   const meals = [...state.config.meals.names];
@@ -1123,10 +1128,21 @@ function mealGroup(group) {
   return [...kcal].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 }
 
-/** The header of a logged saved meal: its name, how many foods, their totals, and ✕ for all of it. */
+/** "½ serving", "1 serving", "2½ servings". */
+function servingsText(n) {
+  const whole = Math.floor(n + 1e-9);
+  const rest = n - whole;
+  const frac = [[0.25, "¼"], [1 / 3, "⅓"], [0.5, "½"], [2 / 3, "⅔"], [0.75, "¾"]].find(([f]) => Math.abs(f - rest) < 1e-6);
+  const amount = rest < 1e-6 ? String(whole) : frac ? `${whole || ""}${frac[1]}` : fmtQty(n);
+  return `${amount} ${n > 1 + 1e-9 ? "servings" : "serving"}`;
+}
+
+/** The header of a logged meal: its name, how many foods, their totals, and ✕ for all of it.
+ * Eaten from a meal in stock, it says how many servings; its pencil changes those. */
 function mealLogRow(first, group) {
   const id = first.meal_log_id;
-  const name = first.meal_log_name ?? "Saved meal";
+  const name = first.meal_log_name ?? "Meal";
+  const portion = first.log_servings != null;
   const folded = state.foldedLogs.has(id);
   const sub = { kcal: 0 };
   for (const m of MACROS) sub[m.key] = 0;
@@ -1142,10 +1158,10 @@ function mealLogRow(first, group) {
   const key = `l:${id}`;
   return `<tr class="log-group${state.logSel.has(key) ? " selected" : ""}${isEditingLog(id) ? " editing" : ""}" data-meal-log="${id}" data-item="${key}">
     <td>${gripHtml(key, state.logSel, name)}<button type="button" class="row-btn fold" data-fold-log="${id}" aria-expanded="${!folded}" title="${folded ? "Show" : "Hide"} its foods" aria-label="${folded ? "Show" : "Hide"} the foods of ${esc(name)}">${folded ? "▸" : "▾"}</button>
-      <span class="log-name">${groupEmoji(mealGroup(group))}${esc(name)}</span>${link}${first.eaten_out ? OUT_TAG : ""}</td>
+      <span class="log-name">${groupEmoji(mealGroup(group))}${esc(name)}</span>${link}${first.eaten_out ? OUT_TAG : ""}${portion ? `<span class="stock-tag" title="Eaten from a meal in your stock: nothing more was taken from your stock">🍱 ${servingsText(first.log_servings)}</span>` : ""}</td>
     <td class="n count">${n} ${n === 1 ? "food" : "foods"}</td>
     ${macroCells(sub)}
-    <td class="act"><button type="button" class="row-btn icon" data-edit-log="${id}" title="Edit" aria-label="Edit ${esc(name)}">${PENCIL}</button><button type="button" class="row-btn del" data-del-log="${id}" title="Delete this meal and its foods" aria-label="Delete ${esc(name)} and its ${n} ${n === 1 ? "food" : "foods"}">✕</button></td>
+    <td class="act">${!portion ? `<button type="button" class="row-btn icon" data-edit-log="${id}" title="Edit" aria-label="Edit ${esc(name)}">${PENCIL}</button>` : first.stocked_meal_id != null ? `<button type="button" class="row-btn icon" data-edit-portion="${id}" title="Change how many servings" aria-label="Edit ${esc(name)}">${PENCIL}</button>` : ""}<button type="button" class="row-btn del" data-del-log="${id}" title="Delete this meal and its foods" aria-label="Delete ${esc(name)} and its ${n} ${n === 1 ? "food" : "foods"}">✕</button></td>
   </tr>`;
 }
 
@@ -1157,7 +1173,7 @@ async function deleteMealLog(id) {
     title: `Delete “${name}”?`,
     body: `<p>This deletes it from ${esc(mealLabel(group[0].meal))} on ${esc(fmtDay(state.day))}, with its ${group.length} ${group.length === 1 ? "food" : "foods"}:</p>
       <ul>${group.map((e) => `<li>${esc(e.name)}${e.quantity != null ? ` · ${fmtQty(e.quantity)} ${esc(e.unit)}` : ""}</li>`).join("")}</ul>
-      <p>What they took from your stock goes back there. The saved meal itself stays.</p>`,
+      <p>${group[0].log_servings != null ? `Its ${servingsText(group[0].log_servings)} go back to the meal in your stock.` : "What they took from your stock goes back there. The meal itself stays."}</p>`,
   });
   if (!ok) return;
   try {
@@ -1174,7 +1190,7 @@ async function saveMealAsSaved(meal) {
   const rows = state.dayData.entries.filter((e) => e.meal === meal && e.food_id != null);
   const skipped = state.dayData.entries.filter((e) => e.meal === meal && e.food_id == null).length;
   const note = skipped ? ` (${skipped} quick-add ${skipped === 1 ? "entry is" : "entries are"} left out)` : "";
-  const name = prompt(`Name for a saved meal with these ${rows.length} foods${note}:`, meal);
+  const name = prompt(`Name for a meal with these ${rows.length} foods${note}:`, meal);
   if (!name || !name.trim()) return;
   try {
     await api("POST", "/saved-meals", {
@@ -1545,16 +1561,17 @@ function entryMode() {
 }
 
 function setEntryMode(mode) {
-  // a logged meal is edited in its draft; a food logged on its own, as a food or a quick add
+  // a logged meal is edited in its draft (or what was eaten of a meal in stock, in its
+  // servings); a food logged on its own, as a food or a quick add
   const ed = state.editing;
-  if (ed && (ed.kind === "log") !== (mode === "saved")) cancelEdit();
+  if (ed && (ed.kind !== "entry") !== (mode === "saved")) cancelEdit();
   $(`input[name="entry-mode"][value="${mode}"]`).checked = true;
   $("#entry-form").dataset.mode = mode;
   if (mode === "saved") fillSavedPick();
 }
 
 /** Is the food being logged eaten out? Then it isn't compared with, nor taken from,
- * Groceries. Only for a food from the catalog: quick adds never are, and a saved meal's
+ * Groceries. Only for a food from the catalog: quick adds never are, and a meal's
  * draft says so itself (draftOut). */
 function eatenOut() {
   return $("#entry-out").checked && entryMode() === "catalog";
@@ -1571,14 +1588,14 @@ function onEatenOutChange() {
   updateDraftCommit();
 }
 
-/** Where a saved meal is eaten, as shown in Meals, the meal picker and its draft. */
+/** Where a meal is eaten, as shown in Meals, the meal picker and its draft. */
 const PLACES = {
   home: { emoji: "🏠", label: "Homemade", title: "Homemade: never logged as eaten out" },
   out: { emoji: "🍽️", label: "Eaten out", title: "Eaten out: always logged as eaten out" },
   both: { emoji: "🏠/🍽️", label: "Both", title: "Homemade or eaten out: you choose each time" },
 };
 
-/** Is the saved meal being drafted eaten out? Set by the meal (in Catalog › Meals), or
+/** Is the meal being drafted eaten out? Set by the meal (in Catalog › Meals), or
  * chosen in the draft for a meal that can be both: null until then. */
 function draftOut() {
   const d = state.draft;
@@ -1588,7 +1605,7 @@ function draftOut() {
 
 /** The draft's Homemade / Eaten out row: just what it is for a meal that's always one of
  * them, a choice to make for one that can be both. */
-/** How many servings of the saved meal the draft can be scaled to (the meal is one). */
+/** How many servings of the meal the draft can be scaled to (the meal is one). */
 const SERVINGS = [[0.25, "¼"], [1 / 3, "⅓"], [0.5, "½"], [0.75, "¾"], [1, "1"], [1.5, "1½"], [2, "2"], [3, "3"]];
 
 /** An item's amount at ``f`` servings: the meal's own amount for one, else rounded so it
@@ -1635,7 +1652,7 @@ function draftServingsLabel() {
   return d.servings < 1 ? `${label} serving` : `${label} servings`;
 }
 
-/** Scales the whole draft to ``f`` servings of the saved meal. */
+/** Scales the whole draft to ``f`` servings of the meal. */
 function scaleDraft(f) {
   const d = state.draft;
   if (!d) return;
@@ -1795,7 +1812,7 @@ async function submitEntry(ev) {
   const v = formValues(form);
   let body = { day: state.day, meal: v.meal };
   const mode = entryMode();
-  if (mode === "saved") return commitDraft();
+  if (mode === "saved") return state.eating ? commitEat() : commitDraft();
   if (mode === "catalog") {
     if (!state.selectedFood) {
       toast("Pick a food from the list first", true);
@@ -1884,7 +1901,7 @@ function startQtyEdit(td) {
 
 // editing what's logged ----------------------------------------------------------------
 
-const isEditingLog = (id) => state.editing?.kind === "log" && state.editing.id === id;
+const isEditingLog = (id) => (state.editing?.kind === "log" || state.editing?.kind === "portion") && state.editing.id === id;
 
 /** A food as offered while editing: what the entry (or meal log) being edited took of it
  * from your stock counts as left, since it goes back there when the edit is saved. */
@@ -1920,10 +1937,12 @@ function cancelEdit() {
   $("#entry-submit").textContent = "Add";
   for (const o of $$("#entry-meal option[data-gone]")) o.remove();
   if (!$("#entry-meal").value) $("#entry-meal").value = defaultMeal();
-  if (ed.kind === "log") {
+  if (ed.kind === "log" || ed.kind === "portion") {
     state.draft = null;
+    state.eating = null;
     $("#saved-pick").value = "";
     renderDraft();
+    renderEat();
   } else {
     const form = $("#entry-form");
     state.selectedFood = null;
@@ -1941,6 +1960,7 @@ async function editEntry(id) {
   if (!e) return;
   cancelEdit();
   if (state.draft) discardDraft();
+  if (state.eating) discardEat();
   let food = null;
   try {
     if (e.food_id != null) food = await api("GET", `/foods/${e.food_id}`);
@@ -1967,7 +1987,7 @@ async function editEntry(id) {
   (food ? $("#entry-qty") : $("#quick-name")).select();
 }
 
-/** ✏️ on a logged saved meal: back in its draft, with its foods as they were logged.
+/** ✏️ on a logged meal: back in its draft, with its foods as they were logged.
  * A food logged for a meta food ("any brand") can be swapped for another of its foods. */
 async function editMealLog(id) {
   const group = state.dayData.entries.filter((e) => e.meal_log_id === id);
@@ -2009,7 +2029,9 @@ async function editMealLog(id) {
   }
   setEntryMode("saved");
   $("#saved-pick").value = sm ? String(sm.id) : "";
-  const name = first.meal_log_name ?? sm?.name ?? "Saved meal";
+  state.eating = null;
+  renderEat();
+  const name = first.meal_log_name ?? sm?.name ?? "Meal";
   // a meal that can be both, or one deleted since: as it was logged, changeable
   const place = sm?.place ?? "both";
   state.draft = { id: sm?.id ?? null, name, items, place, out: !!first.eaten_out, servings };
@@ -2020,29 +2042,40 @@ async function editMealLog(id) {
   $("#draft-commit").focus();
 }
 
-// saved meal draft -------------------------------------------------------------------
+// meal draft -------------------------------------------------------------------------
 
 let draftTable;
 
+/** The meal picker: the meals in stock first (eaten a serving at a time), then the meals
+ * to make (favorites first). Meals in stock have "stock:<id>" as their value. */
 function fillSavedPick() {
   const sel = $("#saved-pick");
   const prev = sel.value;
   const opt = (sm) => `<option value="${sm.id}">${sm.favorite ? "♥ " : ""}${esc(sm.name)} · ${PLACES[sm.place].emoji} · ${fmt(sm.totals.kcal)} kcal${sm.default_meals.length ? ` · ${esc(sm.default_meals.join(" / "))}` : ""}</option>`;
+  const stockOpt = (m) => {
+    const exp = expiryClass(m.expires_on);
+    return `<option value="stock:${m.id}">🍱 ${esc(m.name)} · ${servingsText(m.left)} left · ${fmt(m.per_serving.kcal)} kcal each${exp === "past" ? " · ⚠️ past its date" : exp === "soon" ? " · expires soon" : ""}</option>`;
+  };
+  const stocked = state.stockedMeals;
   const favs = state.savedMeals.filter((sm) => sm.favorite);
   const rest = state.savedMeals.filter((sm) => !sm.favorite);
+  const any = stocked.length || state.savedMeals.length;
   sel.innerHTML =
-    `<option value="">${state.savedMeals.length ? "Choose a saved meal…" : "No saved meals yet"}</option>` +
+    `<option value="">${any ? "Choose a meal…" : "No meals yet"}</option>` +
+    (stocked.length ? `<optgroup label="🍱 In stock: ready to eat">${stocked.map(stockOpt).join("")}</optgroup>` : "") +
     (favs.length
       ? `<optgroup label="♥ Favorites">${favs.map(opt).join("")}</optgroup>` + (rest.length ? `<optgroup label="Other meals">${rest.map(opt).join("")}</optgroup>` : "")
-      : rest.map(opt).join(""));
-  sel.value = state.savedMeals.some((sm) => String(sm.id) === prev) ? prev : "";
-  $("#saved-hint").innerHTML = state.savedMeals.length
-    ? "Picking one fills in a draft below. Nothing is logged until you press <b>Log</b>."
-    : 'Create one in <a href="#/meals">Saved meals</a>, or press <b>☆ save</b> on a meal in the log below.';
+      : stocked.length && rest.length ? `<optgroup label="Meals to make">${rest.map(opt).join("")}</optgroup>` : rest.map(opt).join(""));
+  sel.value = [...sel.options].some((o) => o.value === prev) ? prev : "";
+  $("#saved-hint").innerHTML = any
+    ? "Picking a meal fills in a draft below: nothing is logged until you press <b>Log</b>, or keep it for later with <b>🍱 Keep in stock</b>. A 🍱 meal in stock is eaten a serving at a time."
+    : 'Create one in <a href="#/meals">Meals</a>, or press <b>☆ save</b> on a meal in the log below.';
 }
 
 function startDraft(sm) {
   const items = sm.items.map((it) => ({ ...itemToLog(it), base: it.quantity }));
+  state.eating = null;
+  renderEat();
   state.draft = { id: sm.id, name: sm.name, items, place: sm.place, out: null, servings: 1 };
   const usual = usualMeals(sm);
   if (usual.length && !usual.includes($("#entry-meal").value)) $("#entry-meal").value = usual[0];
@@ -2056,6 +2089,7 @@ function renderDraft() {
   if (!d) return;
   $("#draft-h").textContent = `${state.editing?.kind === "log" ? "Editing" : "Draft"}: ${d.name}`;
   $("#draft-discard").textContent = state.editing?.kind === "log" ? "Cancel edit" : "Discard";
+  $("#draft-keep").hidden = state.editing?.kind === "log"; // what was logged stays logged
   renderDraftPlace();
   draftTable.render();
   updateDraftCommit();
@@ -2083,31 +2117,39 @@ function discardDraft() {
   renderDraft();
 }
 
-async function commitDraft() {
+/** Can the draft be logged (or kept in stock)? Every food has an amount and is picked, and
+ * where it was made is set; else it says what's missing, and focuses it. */
+function draftReady() {
   const d = state.draft;
   if (!d) {
-    toast("Pick a saved meal first", true);
+    toast("Pick a meal first", true);
     $("#saved-pick").focus();
-    return;
+    return false;
   }
   const bad = d.items.findIndex((it) => !(it.quantity > 0));
   if (bad >= 0) {
     toast(`Enter an amount for ${d.items[bad].name}`, true);
     $(`#draft-body [data-qty-i="${bad}"]`)?.focus();
-    return;
+    return false;
   }
   const unpicked = d.items.findIndex((it) => it.pick && !it.food_id);
   if (unpicked >= 0) {
     const p = d.items[unpicked].pick;
     toast(p.options.length ? `Pick which ${p.name} you used` : `No food is one of ${p.name} yet: link one in Food items, or remove it`, true);
     $(`#draft-body [data-pick-i="${unpicked}"]`)?.focus();
-    return;
+    return false;
   }
   if (d.place === "both" && d.out == null) {
     toast(`Was “${d.name}” homemade or eaten out? Choose above its foods`, true);
     $("#draft-place input")?.focus();
-    return;
+    return false;
   }
+  return true;
+}
+
+async function commitDraft() {
+  const d = state.draft;
+  if (!draftReady()) return;
   if (!(await confirmShortfalls(stockShortfalls(d.items, draftOut())))) return;
   const meal = $("#entry-meal").value;
   const ed = state.editing?.kind === "log" ? state.editing : null;
@@ -2126,6 +2168,259 @@ async function commitDraft() {
     if (ed) cancelEdit();
     else discardDraft();
     await Promise.all([loadDay(), loadSavedMeals()]); // what's left of their foods changed
+  } catch (err) {
+    showError(err);
+  }
+}
+
+// eating a meal in stock ---------------------------------------------------------------
+
+/** A meal in stock picked in the Day tab: how many servings of it to log, out of ``avail``
+ * (what's left of it; while editing what was eaten of it, that too). */
+function startEating(sm, servings = Math.min(1, sm.left), avail = sm.left) {
+  state.draft = null;
+  renderDraft();
+  state.eating = { sm, servings: Number(Number(servings).toPrecision(12)), avail };
+  renderEat();
+  $("#eat-commit").focus();
+}
+
+/** The share of the whole meal in stock that the servings being eaten are. */
+const eatShare = () => (state.eating ? (state.eating.servings || 0) / state.eating.sm.servings : 0);
+const scaleMacros = (o, k) => Object.fromEntries(["kcal", ...MACROS.map((m) => m.key)].map((x) => [x, (o[x] ?? 0) * k]));
+
+function renderEat() {
+  const e = state.eating;
+  $("#eat-panel").hidden = !e;
+  if (!e) return;
+  const { sm } = e;
+  const editing = state.editing?.kind === "portion";
+  $("#eat-h").textContent = `${editing ? "Editing" : "From your stock"}: 🍱 ${sm.name}`;
+  const where = sm.sector_name ? ` · 📍 ${sm.sector_emoji ? `${sm.sector_emoji} ` : ""}${sm.sector_name}` : "";
+  $("#eat-note").textContent = `Made ${fmtDayWd(sm.made_on)} · ${servingsText(e.avail)} left of ${fmtQty(sm.servings)}${where}${sm.expires_on ? ` · expires ${sm.expires_on}` : ""}. ` +
+    (sm.homemade ? "Its foods left your stock when it was made: eating it takes nothing more." : "Not homemade: it takes nothing from your stock.");
+  $("#eat-discard").textContent = editing ? "Cancel edit" : "Discard";
+  $("#eat-servings").value = e.servings > 0 ? Number(e.servings.toPrecision(6)) : "";
+  renderEatAmounts();
+}
+
+/** Chips, foods and totals for the servings being eaten, and the Log button. */
+function renderEatAmounts() {
+  const e = state.eating;
+  if (!e) return;
+  const per = e.sm.per_serving.kcal;
+  const chip = (f, label) => `<button type="button" class="chip" data-eat="${f}" aria-pressed="${Math.abs(e.servings - f) < 1e-9}">${label} <small>${fmt(per * f)} kcal</small></button>`;
+  const fits = SERVINGS.filter(([f]) => f <= e.avail + 1e-9);
+  $("#eat-chips").innerHTML =
+    fits.map(([f, label]) => chip(f, `${label} ${f > 1 ? "servings" : "serving"}`)).join("") +
+    (fits.some(([f]) => Math.abs(f - e.avail) < 1e-9) ? "" : chip(e.avail, `🍱 All that's left (${servingsText(e.avail)})`));
+  const k = eatShare();
+  $("#eat-body").innerHTML = e.sm.items
+    .map((it) => `<tr><td>${groupEmoji(it.food_group)}${esc(it.name)}${it.brand ? ` <span class="brand-tag">${esc(it.brand)}</span>` : ""}</td><td class="n">${fmtQty(it.quantity * k)} ${esc(it.unit)}</td>${macroCells(scaleMacros(it, k))}</tr>`)
+    .join("");
+  const t = scaleMacros(e.sm.totals, k);
+  $("#eat-foot").innerHTML = `<tr><td>Total</td><td></td>${macroCells(t)}</tr>`;
+  updateEatCommit();
+}
+
+function updateEatCommit() {
+  const e = state.eating;
+  if (!e) return;
+  const ed = state.editing?.kind === "portion" ? state.editing : null;
+  const day = ed?.day ?? state.day;
+  const early = day < e.sm.made_on;
+  const tooMuch = e.servings > e.avail + 1e-9;
+  const btn = $("#eat-commit");
+  btn.disabled = !(e.servings > 0) || tooMuch || early;
+  btn.textContent = `${ed ? "Update" : "Log"} ${e.servings > 0 ? servingsText(e.servings) : "servings"} ${ed ? "in" : "to"} ${$("#entry-meal").value} · ${fmtDay(day)}`;
+  const t = scaleMacros(e.sm.totals, eatShare());
+  $("#eat-preview").innerHTML = early
+    ? `<span class="stock-warn">⚠️ It was made on ${esc(e.sm.made_on)}: it can't be eaten on a day before that</span>`
+    : !(e.servings > 0)
+    ? "Enter how many servings you eat."
+    : tooMuch
+    ? `<span class="stock-warn">⚠️ Only ${servingsText(e.avail)} of it ${e.avail > 1 ? "are" : "is"} left</span>`
+    : `≈ ${fmt(t.kcal)} kcal · ${MACROS.map((m) => `${m.short} ${fmt(t[m.key], 1)}`).join(" · ")}`;
+}
+
+function discardEat() {
+  if (state.editing?.kind === "portion") return cancelEdit();
+  state.eating = null;
+  $("#saved-pick").value = "";
+  renderEat();
+}
+
+async function commitEat() {
+  const e = state.eating;
+  if (!e) return;
+  if (!(e.servings > 0)) {
+    toast("Enter how many servings you eat", true);
+    $("#eat-servings").focus();
+    return;
+  }
+  const meal = $("#entry-meal").value;
+  const ed = state.editing?.kind === "portion" ? state.editing : null;
+  const body = { day: ed?.day ?? state.day, meal, servings: e.servings }; // edited, it stays on its day
+  try {
+    if (ed) await api("PUT", `/meal-logs/${ed.id}/portion`, body);
+    else await api("POST", `/stocked-meals/${e.sm.id}/portions`, body);
+    toast(`${ed ? "Updated" : "Logged"} ${servingsText(e.servings)} of “${e.sm.name}” ${ed ? "in" : "to"} ${meal}`);
+    if (ed) cancelEdit();
+    else discardEat();
+    await Promise.all([loadDay(), loadSavedMeals()]); // what's left of it changed
+  } catch (err) {
+    showError(err);
+  }
+}
+
+/** ✏️ on what was eaten of a meal in stock: back in its panel, at the servings eaten. */
+async function editPortion(id) {
+  const group = state.dayData.entries.filter((e) => e.meal_log_id === id);
+  if (!group.length) return;
+  cancelEdit();
+  if (state.draft) discardDraft();
+  const first = group[0];
+  let sm;
+  try {
+    sm = await api("GET", `/stocked-meals/${first.stocked_meal_id}`);
+  } catch (err) {
+    return showError(err);
+  }
+  state.editing = { kind: "portion", id, day: first.day };
+  setEntryMode("saved");
+  setEntryMeal(first.meal);
+  const value = `stock:${sm.id}`;
+  $("#saved-pick").value = [...$("#saved-pick").options].some((o) => o.value === value) ? value : "";
+  startEating(sm, first.log_servings, sm.left + first.log_servings);
+  showEditing(`“${esc(sm.name)}” in ${esc(mealLabel(first.meal))} · ${esc(fmtDay(first.day))}`);
+  $("#eat-panel").scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+/** Opens the Day tab (today) with a meal in stock picked, to eat some of it. */
+function eatStockedToday(id) {
+  const sm = state.stockedMeals.find((x) => x.id === id) ?? state.groceries?.stocked_meals.find((x) => x.id === id);
+  if (!sm) return;
+  cancelEdit();
+  setEntryMode("saved");
+  $("#saved-pick").value = `stock:${id}`;
+  goDay(todayISO());
+  startEating(sm);
+}
+
+// keeping a meal in stock: made now, eaten later ------------------------------------------
+
+let keeping = null; // { kind: "new" } (the Day draft) or { kind: "edit", sm } (Stock)
+
+function fillKeepSectors(selected) {
+  const secs = state.fridge?.sectors ?? [];
+  $("#keep-sector").innerHTML = `<option value="">📥 Not in a sector</option>` + secs.map((x) => `<option value="${x.id}">${esc(sectorName(x))}</option>`).join("");
+  $("#keep-sector").value = selected == null ? "" : String(selected);
+}
+
+/** 🍱 Keep in stock, from the draft: the meal was made (on the Day tab's day) to eat later. */
+async function openKeep() {
+  const d = state.draft;
+  if (!draftReady()) return;
+  const homemade = !draftOut();
+  if (homemade && !(await confirmShortfalls(stockShortfalls(d.items, false)))) return;
+  try {
+    state.fridge = await api("GET", "/fridge"); // its sectors, as they are now
+  } catch (err) {
+    return showError(err);
+  }
+  keeping = { kind: "new" };
+  const el = $("#keep-form").elements;
+  el.name.value = d.name;
+  el.servings.value = Number(d.servings.toPrecision(3));
+  el.eat.value = "";
+  el.expires_on.value = "";
+  el.expires_on.min = state.day;
+  fillKeepSectors(null);
+  $(".keep-eat").hidden = false;
+  $("#keep-h").textContent = "🍱 Keep in stock";
+  $("#keep-submit").textContent = "Keep in stock";
+  const sv = draftServingsLabel();
+  $("#keep-what").innerHTML = `<b>${esc(d.name)}</b>, made ${state.day === todayISO() ? "today" : `on ${esc(fmtDayWd(state.day))}`} with ${plural(d.items.length, "food", "foods")} at the amounts in the draft${sv ? ` (${esc(sv)} of the meal)` : ""}. You eat it later, a serving at a time.`;
+  $("#keep-hint").textContent = homemade
+    ? "🏠 Homemade: its foods are taken from your stock now, not when you eat it."
+    : "🍽️ Not homemade (bought ready, or brought back from eating out): nothing is taken from your stock.";
+  $("#keep-dialog").showModal();
+  el.servings.select();
+}
+
+/** ✏️ on a meal in stock (Stock tab): its name, servings, sector and expiry date. */
+async function openEditStocked(id) {
+  const sm = state.groceries?.stocked_meals.find((x) => x.id === id);
+  if (!sm) return;
+  try {
+    state.fridge = await api("GET", "/fridge");
+  } catch (err) {
+    return showError(err);
+  }
+  keeping = { kind: "edit", sm };
+  const el = $("#keep-form").elements;
+  el.name.value = sm.name;
+  el.servings.value = sm.servings;
+  el.eat.value = "";
+  el.expires_on.value = sm.expires_on ?? "";
+  el.expires_on.min = sm.made_on;
+  fillKeepSectors(sm.sector_id);
+  $(".keep-eat").hidden = true;
+  $("#keep-h").textContent = "✏️ Meal in stock";
+  $("#keep-submit").textContent = "Update";
+  $("#keep-what").innerHTML = `Made ${esc(fmtDayWd(sm.made_on))}, ${sm.homemade ? "🏠 homemade" : "not homemade"}: ${sm.eaten ? `${servingsText(sm.eaten)} eaten, ` : ""}${servingsText(sm.left)} left.`;
+  $("#keep-hint").textContent = sm.eaten
+    ? "With other servings, each serving is another share of it: what you already ate of it changes to match."
+    : "";
+  $("#keep-dialog").showModal();
+  el.name.select();
+}
+
+async function submitKeep(ev) {
+  ev.preventDefault();
+  const el = ev.currentTarget.elements;
+  const name = el.name.value.trim();
+  const servings = num(el.servings.value);
+  const sector_id = el.sector.value ? Number(el.sector.value) : null;
+  const expires_on = el.expires_on.value || null;
+  if (!name) return toast("Give it a name", true);
+  if (!(servings > 0)) return toast("Enter how many servings it makes", true);
+  if (keeping?.kind === "edit") {
+    const { sm } = keeping;
+    if (servings < sm.eaten + sm.thrown_out - 1e-9) return toast(`${servingsText(sm.eaten)} of it ${sm.eaten > 1 ? "were" : "was"} eaten already: it makes at least that`, true);
+    try {
+      await api("PUT", `/stocked-meals/${sm.id}`, { name, servings, expires_on, sector_id });
+      $("#keep-dialog").close();
+      toast(`Updated “${name}”`);
+      await Promise.all([loadGroceries(), loadSavedMeals()]);
+    } catch (err) {
+      showError(err);
+    }
+    return;
+  }
+  const d = state.draft;
+  if (!d) return $("#keep-dialog").close();
+  const eat = num(el.eat.value) ?? 0;
+  if (eat < 0 || eat > servings + 1e-9) return toast(`You can eat at most the ${servingsText(servings)} it makes`, true);
+  const meal = $("#entry-meal").value;
+  try {
+    const sm = await api("POST", "/stocked-meals", {
+      name,
+      saved_meal_id: state.savedMeals.some((x) => x.id === d.id) ? d.id : null,
+      made_on: state.day,
+      servings,
+      homemade: !draftOut(),
+      expires_on,
+      sector_id,
+      items: d.items.map((it) => ({ food_id: it.food_id, quantity: it.quantity })),
+    });
+    if (eat > 0) await api("POST", `/stocked-meals/${sm.id}/portions`, { day: state.day, meal, servings: eat });
+    $("#keep-dialog").close();
+    toast(eat > 0
+      ? `Logged ${servingsText(eat)} of “${name}” to ${meal}; ${servingsText(servings - eat)} kept in stock`
+      : `“${name}” is in your stock: ${servingsText(servings)}`);
+    discardDraft();
+    await Promise.all([loadDay(), loadSavedMeals()]);
   } catch (err) {
     showError(err);
   }
@@ -2365,7 +2660,8 @@ function foodUsesText(u) {
   const times = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   return [
     u.entries && `logged ${times(u.entries, "time", "times")}`,
-    u.saved_meals.length && `in ${u.saved_meals.length === 1 ? "the saved meal" : "the saved meals"} ${u.saved_meals.map((m) => `“${esc(m)}”`).join(", ")}`,
+    u.saved_meals.length && `in ${u.saved_meals.length === 1 ? "the meal" : "the meals"} ${u.saved_meals.map((m) => `“${esc(m)}”`).join(", ")}`,
+    u.stocked_meals?.length && `in ${u.stocked_meals.length === 1 ? "the meal" : "the meals"} ${u.stocked_meals.map((m) => `“${esc(m)}”`).join(", ")} in stock`,
     u.lots && `bought in Carts (${times(u.lots, "lot", "lots")})`,
     u.fridge && "in the Fridge",
     u.shopping && "on the shopping list",
@@ -2394,7 +2690,7 @@ async function deleteSelectedFoods() {
     title: `🗑️ Delete ${n === 1 ? "this food" : `these ${n} foods`}?`,
     body: `<p>${n === 1 ? "It leaves" : "They leave"} your Food items.${used.length ? ` <b class="exit-warn">⚠ ${used.length === n ? (n === 1 ? "It's" : "All of them are") : `${used.length} of them ${used.length === 1 ? "is" : "are"}`} used in your data</b>, as highlighted.` : " None of them is used anywhere yet."}</p>
       <ul class="del-list">${items}</ul>
-      ${used.length ? `<p>Days already logged keep their values. ${n === 1 ? "It's" : "They're"} also removed from saved meals, Carts, the Fridge, the shopping list and reminders; foods that are one of a meta food stay, just unlinked.</p>` : ""}
+      ${used.length ? `<p>Days already logged keep their values. ${n === 1 ? "It's" : "They're"} also removed from meals (in Catalog and in stock), Carts, the Fridge, the shopping list and reminders; foods that are one of a meta food stay, just unlinked.</p>` : ""}
       <p>This can't be undone.</p>`,
     ok: n === 1 ? "Delete food" : `Delete ${n} foods`,
   });
@@ -2928,6 +3224,7 @@ function renderGroceries() {
     $("#groc-alert"),
     inStock.filter((it) => expiryClass(it.next_expiry) === "past").map((it) => ({ food_id: it.food_id, name: it.name, brand: it.brand, expires_on: it.next_expiry }))
   );
+  renderStockedMeals();
   renderStock(inStock);
   renderStockBalance(g.nutrition);
   renderCarts();
@@ -2942,13 +3239,75 @@ function renderGroceries() {
       )
     : `<li class="empty">Nothing yet. Foods you finish show up here.</li>`;
 
-  $("#groc-expired").innerHTML = g.expired.length
-    ? groupedList(
+  const thrown = g.thrown_meals ?? [];
+  $("#groc-expired").innerHTML = g.expired.length || thrown.length
+    ? (thrown.length
+        ? `<li class="group-head">${groupHeading({ emoji: "🍱", label: "Meals" }, thrown.length)}</li>` +
+          thrown
+            .map((m) => `<li><span class="hday">${fmtDay(m.thrown_on)}</span><span>🗑️ <b>${servingsText(m.thrown_out)}</b> ${esc(m.name)}</span>
+              <button type="button" class="row-btn" data-undo-throw="${m.id}" title="Put it back in stock">Undo</button></li>`)
+            .join("")
+        : "") +
+      groupedList(
         g.expired,
         (h) => `<li><span class="hday">${fmtDay(h.day)}</span><span>${TAKEN_OUT[h.kind]?.emoji ?? "🗑️"} <b>${fmtQty(h.quantity)} ${esc(h.unit)}</b> ${foodLabel(h)}${h.kind === "others" ? ` <small>eaten by someone else</small>` : ""}</span>
             <button type="button" class="row-btn" data-undo-expired="${h.id}" title="Put it back in stock">Undo</button></li>`
       )
     : `<li class="empty">Nothing expired or eaten by others in the last 30 days.</li>`;
+}
+
+/** Meals in stock: made and kept for later, eaten a serving at a time. */
+function renderStockedMeals() {
+  const list = state.groceries.stocked_meals ?? [];
+  $("#stocked-count").textContent = list.length ? `(${list.length})` : "";
+  if (!list.length) {
+    $("#stocked-body").innerHTML = `<tr class="empty"><td colspan="6">None yet. To keep a meal you made for later, pick it in the Day tab (<b>Meal</b>) and press <b>🍱 Keep in stock</b> under its foods.</td></tr>`;
+    return;
+  }
+  $("#stocked-body").innerHTML = list
+    .map((m) => {
+      const where = m.sector_name ? `${m.sector_emoji ? `${esc(m.sector_emoji)} ` : ""}${esc(m.sector_name)}` : "not in a Fridge sector";
+      const made = m.homemade ? `<span class="sm-place" title="Its foods were taken from your stock when it was made">🏠 homemade</span>` : `<span class="sm-place" title="Nothing was taken from your stock for it">🛍️ not homemade</span>`;
+      const del = m.portions
+        ? ""
+        : `<button type="button" class="row-btn del" data-del-stocked="${m.id}" title="Made by mistake: delete it, and its foods go back to your stock" aria-label="Delete ${esc(m.name)}">✕</button>`;
+      return `<tr data-stocked="${m.id}">
+        <td>${expiryClass(m.expires_on) === "past" ? `<span class="exp-flag" title="Past its date">⚠️</span> ` : ""}🍱 <b>${esc(m.name)}</b> ${made}<a class="stocked-where" href="#/fridge" title="Where it is, in the Fridge tab">📍 ${where}</a></td>
+        <td class="n">${servingsText(m.left)}${m.left < m.servings - 1e-9 ? ` <small>of ${fmtQty(m.servings)}</small>` : ""}</td>
+        <td class="n">${fmt(m.per_serving.kcal)}</td>
+        <td>${esc(fmtDay(m.made_on))}</td>
+        <td>${expiryBadge(m.expires_on)}</td>
+        <td class="act"><button type="button" class="row-btn add-to" data-eat-stocked="${m.id}" title="Eat some of it today, in the Day tab">🍽️ Eat</button><button type="button" class="row-btn icon" data-edit-stocked="${m.id}" title="Edit" aria-label="Edit ${esc(m.name)}">${PENCIL}</button><button type="button" class="row-btn expire-btn" data-throw-stocked="${m.id}" title="What's left of it went off, or was thrown out">🗑️ Throw out</button>${del}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+async function undoThrowOut(id) {
+  try {
+    await api("DELETE", `/stocked-meals/${id}/throw-out`);
+    toast("Back in your stock");
+    await Promise.all([loadGroceries(), loadSavedMeals()]);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+async function deleteStocked(id) {
+  const m = state.groceries.stocked_meals.find((x) => x.id === id);
+  if (!m) return;
+  const ok = await confirmDialog({
+    title: `Delete “${m.name}”?`,
+    body: `<p>Made by mistake? It leaves your stock${m.homemade ? ", and its foods go back there (and to the Fridge sectors they came from)" : ""}.</p>`,
+  });
+  if (!ok) return;
+  try {
+    await api("DELETE", `/stocked-meals/${id}`);
+    toast(`Deleted “${m.name}”`);
+    await Promise.all([loadGroceries(), loadSavedMeals()]);
+  } catch (err) {
+    showError(err);
+  }
 }
 
 /** List items under a heading per food group (rows keep their order within a group). */
@@ -3708,41 +4067,93 @@ const TAKEN_OUT = {
   others: { emoji: "👥", what: "someone else ate", toast: "Eaten by someone else: taken out of your stock" },
 };
 
-let dialogLot = null;
+// What the Take out dialog is for: a cart's item in Stock ({ lot }), some of a food in a
+// Fridge sector or in none ({ f, sectorId }: from the carts used first), or servings of a
+// meal in stock ({ meal }: only thrown out).
+let takingOut = null;
 
-function openExpire(id) {
-  const { it, lot } = findLot(id);
-  if (!lot) return;
-  dialogLot = lot;
+/** Opens the Take out dialog: ``what`` says what it is, ``left`` how much is there. */
+function showTakeOut(target, { what, unit, left, since, meal = false }) {
+  takingOut = { ...target, left };
   const el = $("#expire-form").elements;
-  $("#expire-what").innerHTML = `${foodLabel(it)}, from the cart of ${esc(cartName(lot))}: ${fmtQty(lot.remaining)} ${esc(it.unit)} left.`;
-  $("#expire-unit").textContent = it.unit;
-  el.quantity.value = Math.round(lot.remaining * 100) / 100;
-  el.quantity.max = lot.remaining;
+  $("#expire-what").innerHTML = what;
+  $("#expire-unit").textContent = unit;
+  el.quantity.value = Math.round(left * 100) / 100;
+  el.quantity.max = left;
   el.day.value = todayISO();
-  el.day.min = lot.bought_on;
+  el.day.min = since ?? "";
   el.day.max = todayISO();
   el.kind.value = "expired";
+  $(".take-out-kind").hidden = meal; // a meal in stock is only ever thrown out
+  $("#expire-h").textContent = meal ? "🗑️ Throw out" : "➖ Take out of stock";
+  $("#expire-form button[type=submit]").textContent = meal ? "Throw out" : "Take out of stock";
   $("#expire-dialog").showModal();
   el.quantity.select();
 }
 
+function openExpire(id) {
+  const { it, lot } = findLot(id);
+  if (!lot) return;
+  showTakeOut({ lot }, {
+    what: `${foodLabel(it)}, from the cart of ${esc(cartName(lot))}: ${fmtQty(lot.remaining)} ${esc(it.unit)} left.`,
+    unit: it.unit,
+    left: lot.remaining,
+    since: lot.bought_on,
+  });
+}
+
+/** 🗑️ on a food in the Fridge: some of what's in that sector (or in none). */
+function openTakeOutOfSector(foodId, sectorId) {
+  const spot = fridgeSpots(foodId).find((x) => (x.sec ? x.sec.id : null) === sectorId);
+  if (!spot || !hasStock(spot.f)) return;
+  const { f, sec } = spot;
+  showTakeOut({ f, sectorId }, {
+    what: `${foodLabel(f)}: ${fmtQty(f.quantity)} ${esc(f.unit)} ${sec ? `in ${esc(sectorName(sec))}` : "not in a sector"}. It comes out of there, and from the carts used first (the soonest to expire, then the oldest).`,
+    unit: f.unit,
+    left: f.quantity,
+  });
+}
+
+/** 🗑️ on a meal in stock (Stock or Fridge): some of its servings, or all that's left. */
+function openThrowOutMeal(id) {
+  const m = (state.view === "fridge" ? state.fridge?.stocked_meals : state.groceries?.stocked_meals)?.find((x) => x.id === id);
+  if (!m) return;
+  showTakeOut({ meal: m }, {
+    what: `🍱 <b>${esc(m.name)}</b>, made ${esc(fmtDay(m.made_on))}: ${servingsText(m.left)} left.`,
+    unit: "servings",
+    left: m.left,
+    since: m.made_on,
+    meal: true,
+  });
+}
+
 async function submitExpire(ev) {
   ev.preventDefault();
-  const lot = dialogLot;
+  const target = takingOut;
+  if (!target) return;
   const el = ev.currentTarget.elements;
   const qty = num(el.quantity.value);
-  const kind = el.kind.value || "expired";
+  const kind = target.meal ? "expired" : el.kind.value || "expired";
   const t = TAKEN_OUT[kind];
   if (!qty || qty <= 0) return toast(`Enter how much ${t.what}`, true);
+  if (qty > target.left + 0.005) return toast(`There's only ${fmtQty(target.left)} of it`, true);
   if (!el.day.value || el.day.value > todayISO()) return toast("Pick when (today or before)", true);
   // all that's left: let the server take the exact amount (no rounding leftovers)
-  const all = qty >= lot.remaining - 0.005;
+  const all = qty >= target.left - 0.005;
+  const day = el.day.value;
   try {
-    await api("POST", `/groceries/lots/${lot.id}/expired`, { day: el.day.value, quantity: all ? null : qty, kind });
+    if (target.meal) {
+      await api("POST", `/stocked-meals/${target.meal.id}/throw-out`, { day, servings: all ? null : qty });
+    } else if (target.lot) {
+      await api("POST", `/groceries/lots/${target.lot.id}/expired`, { day, quantity: all ? null : qty, kind });
+    } else {
+      state.fridge = await api("POST", "/fridge/take-out", { food_id: target.f.food_id, sector_id: target.sectorId, quantity: all ? null : qty, day, kind });
+    }
     $("#expire-dialog").close();
-    toast(t.toast);
-    await loadGroceries();
+    toast(target.meal ? `Threw out ${servingsText(all ? target.left : qty)} of “${target.meal.name}”` : t.toast);
+    if (state.view === "fridge") await loadFridge();
+    else await loadGroceries();
+    if (target.meal) await loadSavedMeals();
   } catch (err) {
     showError(err);
   }
@@ -3829,6 +4240,9 @@ function fridgeRow(f, sector) {
     ? `<button type="button" class="row-btn add-to" data-move="${f.food_id}" data-from="${from}" title="Move all or part of it to another sector">${sector ? "Move…" : "Put in…"}</button>`
     : "";
   const out = sector ? `<button type="button" class="row-btn del" data-unplace="${f.food_id}" data-from="${from}" title="Take it out of this sector: to Not in a sector" aria-label="Take ${esc(f.name)} out of ${esc(sector.name)}">✕</button>` : "";
+  const toss = has
+    ? `<button type="button" class="row-btn icon toss-btn" data-toss="${f.food_id}" data-from="${from}" title="Throw out some of it (or someone else ate it)" aria-label="Throw out some ${esc(f.name)}${sector ? ` from ${esc(sector.name)}` : ""}">🗑️</button>`
+    : "";
   const split = f.places > 1 || (sector && f.quantity < f.in_stock - 1e-6);
   const left = has
     ? `${fmtStock(f.quantity, f)}${split ? ` <span class="ff-of">of ${fmtQty(f.in_stock)}</span>` : ""}`
@@ -3838,13 +4252,32 @@ function fridgeRow(f, sector) {
     <span class="ff-tick">${tick}</span>
     <span class="ff-name">${expired ? `<button type="button" class="link-btn exp-flag" data-goto-stock="${f.food_id}" title="Past its date: open it in Stock">⚠️</button> ` : ""}${groupEmoji(f.food_group)}${foodLabel(f)}</span>
     <span class="ff-left">${left}</span>
-    <span class="ff-meta"><span>${has && f.next_expiry ? expiryBadge(f.next_expiry) : ""}</span><span class="ff-btns">${moveBtn}${out}</span></span></li>`;
+    <span class="ff-meta"><span>${has && f.next_expiry ? expiryBadge(f.next_expiry) : ""}</span><span class="ff-btns">${moveBtn}${toss}${out}</span></span></li>`;
 }
 
-/** The foods of a list that match the Fridge search (all of them when it's empty). */
+/** The foods (or meals in stock) of a list that match the Fridge search (all of them when
+ * it's empty). */
 function fridgeMatches(foods) {
   const words = searchWords($("#fridge-filter"));
-  return words.length ? foods.filter((f) => words.every((w) => fold(`${f.name} ${f.brand}`).includes(w))) : foods;
+  return words.length ? foods.filter((f) => words.every((w) => fold(`${f.name} ${f.brand ?? ""}`).includes(w))) : foods;
+}
+
+/** The meals in stock kept in a sector (null: in none), matching the Fridge search. */
+const fridgeMeals = (sectorId) => fridgeMatches((state.fridge.stocked_meals ?? []).filter((m) => m.sector_id === sectorId));
+
+/** A meal in stock, in its sector's list: it moves whole. */
+function fridgeMealRow(m, sector) {
+  const canMove = state.fridge.sectors.some((x) => !sector || x.id !== sector.id);
+  const move = canMove
+    ? `<button type="button" class="row-btn add-to" data-move-meal="${m.id}" title="Move it to another sector">${sector ? "Move…" : "Put in…"}</button>`
+    : "";
+  const out = sector ? `<button type="button" class="row-btn del" data-unplace-meal="${m.id}" title="Take it out of this sector: to Not in a sector" aria-label="Take ${esc(m.name)} out of ${esc(sector.name)}">✕</button>` : "";
+  const expired = expiryClass(m.expires_on) === "past";
+  return `<li class="ff-meal"${expired ? ' title="Past its date"' : ""}>
+    <span class="ff-tick"></span>
+    <span class="ff-name">${expired ? "⚠️ " : ""}🍱 <a href="#/stock" title="A meal you made, in Stock">${esc(m.name)}</a></span>
+    <span class="ff-left">${servingsText(m.left)}</span>
+    <span class="ff-meta"><span>${m.expires_on ? expiryBadge(m.expires_on) : ""}</span><span class="ff-btns">${move}<button type="button" class="row-btn icon toss-btn" data-toss-meal="${m.id}" title="Throw out some of it" aria-label="Throw out some of ${esc(m.name)}">🗑️</button>${out}</span></span></li>`;
 }
 const ofCount = (shown, all) => (shown === all ? `(${all})` : `(${shown} of ${all})`);
 
@@ -3855,18 +4288,20 @@ function renderFridge() {
   const { sectors, unsorted } = fr;
   renderExpiredAlert($("#fridge-alert"), fridgeExpired());
   const unsortedShown = fridgeMatches(unsorted);
+  const unsortedMeals = fridgeMeals(null);
+  const allUnsortedMeals = (fr.stocked_meals ?? []).filter((m) => m.sector_id == null);
   const searching = !!$("#fridge-filter").value.trim();
   // "Not in a sector" is the first card of the grid, like a sector but without its
   // buttons: it isn't one (it can't be renamed, moved or deleted, and it's always used last).
-  const unsortedList = unsortedShown.length
-    ? (sectors.length ? "" : `<li class="empty">Add a sector (at the bottom of the page) to put these in.</li>`) + unsortedShown.map((f) => fridgeRow(f, null)).join("")
-    : unsorted.length
+  const unsortedList = unsortedShown.length || unsortedMeals.length
+    ? (sectors.length ? "" : `<li class="empty">Add a sector (at the bottom of the page) to put these in.</li>`) + unsortedMeals.map((m) => fridgeMealRow(m, null)).join("") + unsortedShown.map((f) => fridgeRow(f, null)).join("")
+    : unsorted.length || allUnsortedMeals.length
     ? `<li class="empty">No matches</li>`
-    : `<li class="empty">${sectors.some((x) => x.foods.some(hasStock)) ? "Everything in stock has its sector." : "Nothing in stock. Add a cart in Carts, under the Food menu."}</li>`;
-  const unsortedCard = searching && !unsortedShown.length // hidden like sectors with no match
+    : `<li class="empty">${sectors.some((x) => x.foods.some(hasStock)) || fr.stocked_meals?.length ? "Everything in stock has its sector." : "Nothing in stock. Add a cart in Carts, under the Food menu."}</li>`;
+  const unsortedCard = searching && !unsortedShown.length && !unsortedMeals.length // hidden like sectors with no match
     ? ""
     : `<section class="card sector-card unsorted-card" aria-label="Not in a sector">
-        <div class="sector-top"><h3>📥 Not in a sector <span class="count">${ofCount(unsortedShown.length, unsorted.length)}</span></h3></div>
+        <div class="sector-top"><h3>📥 Not in a sector <span class="count">${ofCount(unsortedShown.length + unsortedMeals.length, unsorted.length + allUnsortedMeals.length)}</span></h3></div>
         <ul class="fridge-foods">${unsortedList}</ul>
       </section>`;
 
@@ -3888,33 +4323,37 @@ function renderFridge() {
     .map((sec, i) => {
       const here = sec.foods.filter(hasStock);
       const shown = fridgeMatches(sec.foods);
-      if (searching && !shown.length) return ""; // the search hides sectors with no match
+      const meals = fridgeMeals(sec.id);
+      const allMeals = (fr.stocked_meals ?? []).filter((m) => m.sector_id === sec.id);
+      if (searching && !shown.length && !meals.length) return ""; // the search hides sectors with no match
       const done = here.length && here.every((f) => fridgeChecks.has(checkKey(f, sec)));
       const addable = [
         ["Not in a sector", "", unsorted],
         ...sectors.filter((x) => x.id !== sec.id).map((x) => [sectorName(x), x.id, x.foods.filter(hasStock)]),
       ].filter(([, , list]) => list.length);
-      const add = addable.length
+      const otherMeals = (fr.stocked_meals ?? []).filter((m) => m.sector_id !== sec.id);
+      const add = addable.length || otherMeals.length
         ? `<label class="sector-add"><span class="sr">Add a food to ${esc(sec.name)}</span><select data-add-to="${sec.id}">
             <option value="">+ Add a food from your stock…</option>
+            ${otherMeals.length ? `<optgroup label="🍱 Meals in stock">${otherMeals.map((m) => `<option value="meal:${m.id}">${esc(m.name)} · ${servingsText(m.left)}</option>`).join("")}</optgroup>` : ""}
             ${addable.map(([label, from, list]) => `<optgroup label="${esc(label)}">${list.map((f) => `<option value="${f.food_id}:${from}">${esc(f.name)}${f.brand ? ` (${esc(f.brand)})` : ""} · ${fmtQty(f.quantity)} ${esc(f.unit)}</option>`).join("")}</optgroup>`).join("")}
           </select></label>`
         : "";
       return `<section class="card sector-card${sec.id === state.editingSectorId ? " editing" : ""}${done ? " checked" : ""}" aria-label="${esc(sec.name)}">
         <div class="sector-top">
-          <h3>${esc(sectorName(sec))} <span class="count">${ofCount(fridgeMatches(here).length, here.length)}</span></h3>
+          <h3>${esc(sectorName(sec))} <span class="count">${ofCount(fridgeMatches(here).length + meals.length, here.length + allMeals.length)}</span></h3>
           <button type="button" class="row-btn" data-sector-move="${sec.id}" data-dir="-1" title="Move up" aria-label="Move ${esc(sec.name)} up"${i === 0 ? " disabled" : ""}>↑</button>
           <button type="button" class="row-btn" data-sector-move="${sec.id}" data-dir="1" title="Move down" aria-label="Move ${esc(sec.name)} down"${i === sectors.length - 1 ? " disabled" : ""}>↓</button>
           <button type="button" class="row-btn icon" data-edit-sector="${sec.id}" title="Rename" aria-label="Rename ${esc(sec.name)}">${PENCIL}</button>
           <button type="button" class="row-btn del" data-del-sector="${sec.id}" title="Delete" aria-label="Delete ${esc(sec.name)}">✕</button>
         </div>
-        <ul class="fridge-foods">${shown.length ? shown.map((f) => fridgeRow(f, sec)).join("") : `<li class="empty">Empty</li>`}</ul>
+        <ul class="fridge-foods">${shown.length || meals.length ? meals.map((m) => fridgeMealRow(m, sec)).join("") + shown.map((f) => fridgeRow(f, sec)).join("") : `<li class="empty">Empty</li>`}</ul>
         ${add}
       </section>`;
     })
     .join("");
   $("#sector-list").innerHTML = unsortedCard + (html || `<p class="empty-note">No sector has a match.</p>`);
-  if (searching) $("#sectors-count").textContent = ofCount(sectors.filter((x) => fridgeMatches(x.foods).length).length, sectors.length);
+  if (searching) $("#sectors-count").textContent = ofCount(sectors.filter((x) => fridgeMatches(x.foods).length || fridgeMeals(x.id).length).length, sectors.length);
 }
 
 /** Foods that ran out in the last 30 days, newest first; the search filters them too. */
@@ -4032,7 +4471,37 @@ async function moveFood(foodId, from, to, quantity = null) {
 
 // moving --------------------------------------------------------------------------------
 
-let moving = null; // { f, from } while the dialog is open
+let moving = null; // { f, from } (a food) or { meal } (a meal in stock) while the dialog is open
+
+/** Puts a meal in stock in a sector (null: in none): it moves whole. */
+async function moveMeal(id, to) {
+  const m = state.fridge.stocked_meals.find((x) => x.id === id);
+  if (!m) return false;
+  try {
+    await api("PUT", `/stocked-meals/${id}`, { name: m.name, servings: m.servings, expires_on: m.expires_on, sector_id: to });
+    state.fridge = await api("GET", "/fridge");
+    renderFridge();
+    loadSavedMeals().catch(showError); // the Day tab's meal picker shows where it is
+    return true;
+  } catch (err) {
+    showError(err);
+    return false;
+  }
+}
+
+/** Opens the move dialog for a meal in stock: no amount, it moves whole. */
+function openMoveMeal(id) {
+  const m = state.fridge.stocked_meals.find((x) => x.id === id);
+  if (!m) return;
+  moving = { meal: m };
+  $("#move-dialog").classList.add("move-dialog-meal");
+  $("#move-to").innerHTML = state.fridge.sectors.filter((x) => x.id !== m.sector_id).map((x) => `<option value="${x.id}">${esc(sectorName(x))}</option>`).join("");
+  $("#move-h").textContent = m.sector_id == null ? "📥 Put in a sector" : "↔️ Move to another sector";
+  $("#move-what").innerHTML = `🍱 ${esc(m.name)}: ${servingsText(m.left)} ${m.sector_name ? `in ${esc(m.sector_emoji ? `${m.sector_emoji} ${m.sector_name}` : m.sector_name)}` : "not in a sector"}.`;
+  $("#move-hint").textContent = "All of it goes there.";
+  $("#move-dialog").showModal();
+  $("#move-to").focus();
+}
 
 /** Opens the move dialog for what's of a food in ``from`` (null = not in a sector). */
 function openMove(foodId, from, to = null) {
@@ -4040,6 +4509,7 @@ function openMove(foodId, from, to = null) {
   if (!spot || !hasStock(spot.f)) return;
   const f = spot.f;
   moving = { f, from };
+  $("#move-dialog").classList.remove("move-dialog-meal");
   const el = $("#move-form").elements;
   const targets = state.fridge.sectors.filter((x) => x.id !== from);
   $("#move-to").innerHTML = targets.map((x) => `<option value="${x.id}">${esc(sectorName(x))}</option>`).join("");
@@ -4061,7 +4531,7 @@ function openMove(foodId, from, to = null) {
 }
 
 function updateMoveHint() {
-  if (!moving) return;
+  if (!moving || moving.meal) return;
   const { f, from } = moving;
   const q = num($("#move-form").elements.quantity.value);
   const all = q != null && q >= f.quantity - 0.005;
@@ -4074,8 +4544,17 @@ function updateMoveHint() {
 async function submitMove(ev) {
   ev.preventDefault();
   if (!moving) return;
-  const { f, from } = moving;
   const el = ev.currentTarget.elements;
+  if (moving.meal) {
+    const to = num(el.to.value);
+    if (to == null) return toast("Pick a sector", true);
+    if (await moveMeal(moving.meal.id, to)) {
+      $("#move-dialog").close();
+      moving = null;
+    }
+    return;
+  }
+  const { f, from } = moving;
   const q = num(el.quantity.value);
   const to = num(el.to.value);
   if (!q || q <= 0) return toast("Enter how much to move", true);
@@ -4147,8 +4626,12 @@ function wireFridge() {
   });
   const fromOf = (t) => (t.dataset.from === "" ? null : Number(t.dataset.from));
   $("#view-fridge").addEventListener("click", (e) => {
-    const t = e.target.closest("[data-sector-move], [data-edit-sector], [data-del-sector], [data-unplace], [data-move]");
+    const t = e.target.closest("[data-sector-move], [data-edit-sector], [data-del-sector], [data-unplace], [data-move], [data-move-meal], [data-unplace-meal], [data-toss], [data-toss-meal]");
     if (!t) return;
+    if (t.dataset.toss) return openTakeOutOfSector(Number(t.dataset.toss), fromOf(t));
+    if (t.dataset.tossMeal) return openThrowOutMeal(Number(t.dataset.tossMeal));
+    if (t.dataset.moveMeal) return openMoveMeal(Number(t.dataset.moveMeal));
+    if (t.dataset.unplaceMeal) return moveMeal(Number(t.dataset.unplaceMeal), null);
     if (t.dataset.sectorMove) return moveSector(Number(t.dataset.sectorMove), Number(t.dataset.dir));
     if (t.dataset.editSector) return editSector(Number(t.dataset.editSector));
     if (t.dataset.delSector) return deleteSector(Number(t.dataset.delSector));
@@ -4167,6 +4650,11 @@ function wireFridge() {
       renderFridge();
       $(`[data-check="${t.dataset.check}"]`)?.focus();
       return;
+    }
+    if (t.dataset.addTo && t.value.startsWith("meal:")) {
+      const id = Number(t.value.slice(5));
+      t.value = "";
+      return moveMeal(id, Number(t.dataset.addTo));
     }
     if (t.dataset.addTo && t.value) {
       const [food, from] = t.value.split(":");
@@ -4193,7 +4681,7 @@ function wireFridge() {
   });
 }
 
-// --- meals view (saved meals) ---------------------------------------------------
+// --- meals view ------------------------------------------------------------------
 
 let smTable;
 
@@ -4208,6 +4696,12 @@ async function loadMealsView() {
   } catch (err) {
     showError(err);
   }
+}
+
+/** "🍱 3 servings in stock": what's left of this meal, made and kept for later. */
+function stockedOf(sm) {
+  const left = state.stockedMeals.filter((m) => m.saved_meal_id === sm.id).reduce((a, m) => a + m.left, 0);
+  return left > 1e-9 ? ` <a class="sm-stocked" href="#/stock" title="Made and kept in your stock: eat it from the Day tab (Meal)">🍱 ${servingsText(left)} in stock</a>` : "";
 }
 
 /** "120 g rice" for what a meal still needs. */
@@ -4258,7 +4752,7 @@ function renderSavedMeals() {
       };
       return `<article class="sm-card${sm.id === state.editingSavedMealId ? " editing" : ""}" id="sm-card-${sm.id}">
         <div class="sm-top">
-          <h3>${favButton("sm", sm)}${esc(sm.name)} <span class="sm-place" title="${PLACES[sm.place].title}">${PLACES[sm.place].emoji} ${PLACES[sm.place].label}</span></h3>
+          <h3>${favButton("sm", sm)}${esc(sm.name)} <span class="sm-place" title="${PLACES[sm.place].title}">${PLACES[sm.place].emoji} ${PLACES[sm.place].label}</span>${stockedOf(sm)}</h3>
           ${usualMeals(sm).length ? `<span class="sm-fors">${usualMeals(sm).map((m) => `<span class="sm-for">${esc(mealLabel(m))}</span>`).join("")}</span>` : ""}
         </div>
         ${tagPills(sm.tags)}
@@ -4683,7 +5177,7 @@ function whenText(iso) {
   return fmtDayWd(iso);
 }
 
-const reminderLabel = (r) => `${esc(r.name)}${r.brand ? ` <span class="brand-tag">${esc(r.brand)}</span>` : ""}${r.is_meta ? ` <span class="meta-pill" title="Any of its foods ticks it off">🔀 any brand</span>` : ""}${r.saved_meal_id ? ` <span class="meta-pill" title="A saved meal">⭐ meal</span>` : ""}`;
+const reminderLabel = (r) => `${esc(r.name)}${r.brand ? ` <span class="brand-tag">${esc(r.brand)}</span>` : ""}${r.is_meta ? ` <span class="meta-pill" title="Any of its foods ticks it off">🔀 any brand</span>` : ""}${r.saved_meal_id ? ` <span class="meta-pill" title="A meal">⭐ meal</span>` : ""}`;
 
 /** The Day tab: the reminders due that day that weren't logged yet. */
 function renderDayReminders() {
@@ -4756,7 +5250,7 @@ function fillReminderControls() {
   const sel = $("#rm-meal");
   const prev = sel.value;
   sel.innerHTML =
-    `<option value="">${state.savedMeals.length ? "Choose a meal…" : "No saved meals yet"}</option>` +
+    `<option value="">${state.savedMeals.length ? "Choose a meal…" : "No meals yet"}</option>` +
     state.savedMeals.map((sm) => `<option value="${sm.id}">${sm.favorite ? "♥ " : ""}${esc(sm.name)}</option>`).join("");
   sel.value = state.savedMeals.some((sm) => String(sm.id) === prev) ? prev : "";
 }
@@ -5817,7 +6311,7 @@ function confirmDialog({ title, body, ok = "Delete", danger = true }) {
 
 function openExitDialog() {
   const notes = [];
-  if (state.draft) notes.push(`The saved-meal draft “${state.draft.name}” isn't logged yet and will be discarded.`);
+  if (state.draft) notes.push(`The meal draft “${state.draft.name}” isn't logged yet and will be discarded.`);
   $("#exit-warn").textContent = notes.join(" ");
   $("#exit-warn").hidden = !notes.length;
   $("#exit-dialog").showModal();
@@ -5900,7 +6394,10 @@ function wire() {
   $("#entry-form").addEventListener("submit", submitEntry);
   $("#edit-cancel").addEventListener("click", cancelEdit);
   $("#entry-qty").addEventListener("input", updatePreview);
-  $("#entry-meal").addEventListener("change", updateDraftCommit);
+  $("#entry-meal").addEventListener("change", () => {
+    updateDraftCommit();
+    updateEatCommit();
+  });
   $("#entry-out").addEventListener("change", onEatenOutChange);
   for (const r of $$("#draft-place input")) r.addEventListener("change", () => {
     if (state.draft?.place !== "both") return;
@@ -5930,7 +6427,7 @@ function wire() {
     $("#entry-qty").focus();
   });
 
-  // saved meal draft
+  // meal draft
   draftTable = itemsTable({
     tbody: $("#draft-body"),
     tfoot: $("#draft-foot"),
@@ -5955,7 +6452,20 @@ function wire() {
     $(`#draft-body [data-qty-i="${i}"]`)?.focus();
   });
   $("#saved-pick").addEventListener("change", async (e) => {
-    const sm = state.savedMeals.find((x) => String(x.id) === e.target.value);
+    const value = e.target.value;
+    // another meal than the one in stock being edited (or a meal in stock, while editing a
+    // logged meal): that's something new, not the edit
+    const ed = state.editing?.kind;
+    if (ed === "portion" || (ed === "log" && value.startsWith("stock:"))) {
+      cancelEdit();
+      e.target.value = value;
+    }
+    if (value.startsWith("stock:")) {
+      const m = state.stockedMeals.find((x) => `stock:${x.id}` === value);
+      if (m) startEating(m);
+      return;
+    }
+    const sm = state.savedMeals.find((x) => String(x.id) === value);
     if (!sm) return;
     // fresh from the server: what's left of its foods may have changed since it was loaded
     const fresh = await api("GET", `/saved-meals/${sm.id}`).catch(() => sm);
@@ -5981,6 +6491,30 @@ function wire() {
   });
   $("#draft-discard").addEventListener("click", discardDraft);
   $("#draft-commit").addEventListener("click", commitDraft);
+  $("#draft-keep").addEventListener("click", openKeep);
+  $("#keep-form").addEventListener("submit", submitKeep);
+  $("#keep-dialog").addEventListener("close", () => (keeping = null));
+
+  // eating a meal in stock
+  $("#eat-chips").addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-eat]");
+    if (!chip || !state.eating) return;
+    state.eating.servings = Number(chip.dataset.eat);
+    renderEat();
+  });
+  $("#eat-servings").addEventListener("input", (e) => {
+    if (!state.eating) return;
+    state.eating.servings = num(e.target.value) ?? 0;
+    renderEatAmounts();
+  });
+  $("#eat-servings").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitEat();
+    }
+  });
+  $("#eat-discard").addEventListener("click", discardEat);
+  $("#eat-commit").addEventListener("click", commitEat);
 
   // check-in
   $("#steps-input").addEventListener("change", () => commitUnlessAdding("steps", commitSteps));
@@ -6058,6 +6592,8 @@ function wire() {
     if (editE) return editEntry(Number(editE.dataset.editEntry));
     const editL = e.target.closest("[data-edit-log]");
     if (editL) return editMealLog(Number(editL.dataset.editLog));
+    const editP = e.target.closest("[data-edit-portion]");
+    if (editP) return editPortion(Number(editP.dataset.editPortion));
     const delLog = e.target.closest("[data-del-log]");
     if (delLog) return deleteMealLog(Number(delLog.dataset.delLog));
     const del = e.target.closest("[data-del-entry]");
@@ -6276,10 +6812,15 @@ function wire() {
   $("#stock-filter").addEventListener("input", () => renderGroceries());
   for (const r of $$('input[name="stock-sort"]')) r.addEventListener("change", () => renderGroceries());
   const onGroceriesClick = (e) => {
-    const t = e.target.closest("[data-buy-again], [data-expire-lot], [data-copy-cart], [data-edit-cart], [data-del-cart], [data-undo-expired], [data-more-carts]");
+    const t = e.target.closest("[data-buy-again], [data-expire-lot], [data-copy-cart], [data-edit-cart], [data-del-cart], [data-undo-expired], [data-more-carts], [data-eat-stocked], [data-edit-stocked], [data-throw-stocked], [data-del-stocked], [data-undo-throw]");
     if (!t) return;
     const d = t.dataset;
-    if (d.buyAgain) buyAgain(Number(d.buyAgain));
+    if (d.eatStocked) eatStockedToday(Number(d.eatStocked));
+    else if (d.editStocked) openEditStocked(Number(d.editStocked));
+    else if (d.throwStocked) openThrowOutMeal(Number(d.throwStocked));
+    else if (d.delStocked) deleteStocked(Number(d.delStocked));
+    else if (d.undoThrow) undoThrowOut(Number(d.undoThrow));
+    else if (d.buyAgain) buyAgain(Number(d.buyAgain));
     else if (d.expireLot) openExpire(Number(d.expireLot));
     else if (d.copyCart) copyCart(Number(d.copyCart));
     else if (d.editCart) editCart(Number(d.editCart));
@@ -6340,8 +6881,9 @@ function wire() {
   $("#shop-all").addEventListener("click", shopAllToCart);
   $("#shop-clear").addEventListener("click", clearShopping);
   $("#expire-form").addEventListener("submit", submitExpire);
+  $("#expire-dialog").addEventListener("close", () => (takingOut = null));
 
-  // saved meals
+  // meals
   smTable = itemsTable({
     tbody: $("#sm-body"),
     tfoot: $("#sm-foot"),

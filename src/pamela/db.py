@@ -63,7 +63,7 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX activities_day ON activities (day);
     """,
-    # 2: barcodes, portions and diet tags on foods; saved meals; activity types
+    # 2: barcodes, portions and diet tags on foods; meals; activity types
     # move from info/config.toml into the database; daily steps, sleep and mood.
     """
     ALTER TABLE foods ADD COLUMN ean          TEXT;     -- normalized GTIN (8, 13 or 14 digits)
@@ -422,7 +422,7 @@ MIGRATIONS: list[str] = [
     """,
     # 14: the Fridge: sectors (shelves, drawers, the pantry...) that mirror where food
     # is kept at home; each catalog food is in at most one sector, and stays there
-    # when it runs out, so it goes back to its place when bought again. Saved meals get
+    # when it runs out, so it goes back to its place when bought again. Meals get
     # an optional recipe. Exercise types done on foot get the steps they take per
     # minute, so a day's steps aren't counted twice (once as steps, once as activity).
     """
@@ -508,14 +508,14 @@ MIGRATIONS: list[str] = [
     CREATE INDEX stock_uses_entry ON stock_uses (entry_id);
     """,
     # 20: meta foods: a kind of food with no brand ("mozzarella cheese"), with typical
-    # values. A catalog food can be one of a meta food (meta_id); a saved meal can list
+    # values. A catalog food can be one of a meta food (meta_id); a meal can list
     # a meta food, and logging the meal asks which of its foods was used.
     """
     ALTER TABLE foods ADD COLUMN is_meta INTEGER NOT NULL DEFAULT 0 CHECK (is_meta IN (0, 1));
     ALTER TABLE foods ADD COLUMN meta_id INTEGER REFERENCES foods (id) ON DELETE SET NULL;
     CREATE INDEX foods_meta ON foods (meta_id);
     """,
-    # 21: a saved meal can be usual for several meals (or none): a JSON list of meal
+    # 21: a meal can be usual for several meals (or none): a JSON list of meal
     # names replaces the single default_meal.
     """
     ALTER TABLE saved_meals ADD COLUMN default_meals TEXT NOT NULL DEFAULT '[]';
@@ -557,11 +557,11 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE foods ADD COLUMN b12_ug REAL CHECK (b12_ug >= 0);
     """,
-    # 26: each time a saved meal is logged, its entries are grouped under one meal log,
+    # 26: each time a meal is logged, its entries are grouped under one meal log,
     # so the Day tab shows (and deletes) the meal as a whole. The log keeps the meal's
-    # name as it was, so it outlives the saved meal being renamed or deleted. Deleting
+    # name as it was, so it outlives the meal being renamed or deleted. Deleting
     # the log deletes its entries. Entries already logged from a meal are grouped by
-    # day, meal and saved meal.
+    # day, meal and the meal they came from.
     """
     CREATE TABLE meal_logs (
         id            INTEGER PRIMARY KEY,
@@ -662,7 +662,7 @@ MIGRATIONS: list[str] = [
     ALTER TABLE foods ADD COLUMN caffeine_mg REAL CHECK (caffeine_mg >= 0);
     """,
     # 32: the Day tab's order, set by hand. Within a meal, the foods logged on their own
-    # and the saved meals logged (meal logs) share one order; activities have their own.
+    # and the meals logged (meal logs) share one order; activities have their own.
     # Everything starts at 0, so what's already logged keeps its order: by when it was
     # logged (activities: by time of day).
     """
@@ -670,7 +670,7 @@ MIGRATIONS: list[str] = [
     ALTER TABLE meal_logs ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE activities ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
     """,
-    # 33: where a saved meal is eaten: 'home' (homemade: never eaten out), 'out' (always
+    # 33: where a meal is eaten: 'home' (homemade: never eaten out), 'out' (always
     # eaten out) or 'both' (asked each time it's logged). Meals already saved could be
     # either, as before.
     """
@@ -698,6 +698,82 @@ MIGRATIONS: list[str] = [
     # 35: an optional date of birth in the profile, for the age.
     """
     ALTER TABLE profile ADD COLUMN birth_date TEXT;   -- YYYY-MM-DD, NULL = not given
+    """,
+    # 36: stocked meals: a meal made on a day and kept in the stock for later, as so many
+    # servings, with the amounts of its foods really used. A homemade one takes its foods
+    # from Groceries (and the Fridge's sectors) when it's made ('cooked' uses, owned by its
+    # items like 'eaten' ones are by entries); one that isn't homemade takes nothing. It
+    # sits in one Fridge sector, or none. Eating some of it logs its share of each food
+    # under a meal log (with the servings eaten), and those entries never take from
+    # Groceries: the meal already did. stock_uses and entry_places are rebuilt for that.
+    """
+    CREATE TABLE stocked_meals (
+        id            INTEGER PRIMARY KEY,
+        saved_meal_id INTEGER REFERENCES saved_meals (id) ON DELETE SET NULL,
+        name          TEXT    NOT NULL,
+        made_on       TEXT    NOT NULL,                 -- YYYY-MM-DD
+        servings      REAL    NOT NULL CHECK (servings > 0),
+        homemade      INTEGER NOT NULL DEFAULT 1 CHECK (homemade IN (0, 1)),
+        expires_on    TEXT,                             -- YYYY-MM-DD, NULL = no date
+        sector_id     INTEGER REFERENCES fridge_sectors (id) ON DELETE SET NULL,
+        thrown_out    REAL    NOT NULL DEFAULT 0 CHECK (thrown_out >= 0),   -- servings
+        thrown_on     TEXT,                             -- YYYY-MM-DD
+        created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+        updated_at    TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE stocked_meal_items (
+        id              INTEGER PRIMARY KEY,
+        stocked_meal_id INTEGER NOT NULL REFERENCES stocked_meals (id) ON DELETE CASCADE,
+        food_id         INTEGER NOT NULL REFERENCES foods (id) ON DELETE CASCADE,
+        quantity        REAL    NOT NULL CHECK (quantity > 0),   -- in all its servings
+        position        INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX stocked_meal_items_meal ON stocked_meal_items (stocked_meal_id, position);
+    CREATE INDEX stocked_meal_items_food ON stocked_meal_items (food_id);
+
+    ALTER TABLE meal_logs ADD COLUMN stocked_meal_id INTEGER
+        REFERENCES stocked_meals (id) ON DELETE SET NULL;
+    ALTER TABLE meal_logs ADD COLUMN servings REAL CHECK (servings > 0);  -- of the stocked meal
+    CREATE INDEX meal_logs_stocked ON meal_logs (stocked_meal_id);
+    ALTER TABLE food_entries ADD COLUMN from_stocked_meal INTEGER NOT NULL DEFAULT 0
+        CHECK (from_stocked_meal IN (0, 1));
+
+    CREATE TABLE stock_uses_new (
+        id              INTEGER PRIMARY KEY,
+        lot_id          INTEGER NOT NULL REFERENCES stock_lots (id) ON DELETE CASCADE,
+        kind            TEXT    NOT NULL CHECK (kind IN ('eaten', 'expired', 'others', 'cooked')),
+        entry_id        INTEGER REFERENCES food_entries (id) ON DELETE CASCADE,
+        stocked_item_id INTEGER REFERENCES stocked_meal_items (id) ON DELETE CASCADE,
+        day             TEXT    NOT NULL,               -- YYYY-MM-DD
+        quantity        REAL    NOT NULL CHECK (quantity > 0),
+        created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+        CHECK ((kind = 'eaten') = (entry_id IS NOT NULL)),
+        CHECK ((kind = 'cooked') = (stocked_item_id IS NOT NULL))
+    );
+    INSERT INTO stock_uses_new (id, lot_id, kind, entry_id, day, quantity, created_at)
+    SELECT id, lot_id, kind, entry_id, day, quantity, created_at FROM stock_uses;
+    DROP TABLE stock_uses;
+    ALTER TABLE stock_uses_new RENAME TO stock_uses;
+    CREATE INDEX stock_uses_lot ON stock_uses (lot_id);
+    CREATE INDEX stock_uses_entry ON stock_uses (entry_id);
+    CREATE INDEX stock_uses_stocked_item ON stock_uses (stocked_item_id);
+
+    CREATE TABLE entry_places_new (
+        id              INTEGER PRIMARY KEY,
+        entry_id        INTEGER REFERENCES food_entries (id) ON DELETE CASCADE,
+        stocked_item_id INTEGER REFERENCES stocked_meal_items (id) ON DELETE CASCADE,
+        food_id         INTEGER NOT NULL REFERENCES foods (id) ON DELETE CASCADE,
+        sector_id       INTEGER NOT NULL REFERENCES fridge_sectors (id) ON DELETE CASCADE,
+        quantity        REAL    NOT NULL CHECK (quantity > 0),
+        CHECK ((entry_id IS NULL) != (stocked_item_id IS NULL))
+    );
+    INSERT INTO entry_places_new (id, entry_id, food_id, sector_id, quantity)
+    SELECT id, entry_id, food_id, sector_id, quantity FROM entry_places;
+    DROP TABLE entry_places;
+    ALTER TABLE entry_places_new RENAME TO entry_places;
+    CREATE INDEX entry_places_entry ON entry_places (entry_id);
+    CREATE INDEX entry_places_stocked_item ON entry_places (stocked_item_id);
+    CREATE INDEX entry_places_food ON entry_places (food_id);
     """,
 ]
 

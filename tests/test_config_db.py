@@ -133,7 +133,7 @@ def test_scale_and_estimate():
 
 
 def test_food_rebuild_keeps_ids_links_and_tags(tmp_path):
-    """Migration 6 rebuilds foods: entries and saved meals must keep pointing at them."""
+    """Migration 6 rebuilds foods: entries and meals must keep pointing at them."""
     path = tmp_path / "old.sqlite3"
     conn = db.connect(path)
     conn.execute("PRAGMA journal_mode = WAL")
@@ -250,7 +250,7 @@ def test_migration_21_keeps_each_meals_usual_meal(tmp_path, monkeypatch):
 
 
 def test_entries_from_a_saved_meal_become_meal_logs(tmp_path):
-    """Migration 26 groups entries already logged from a saved meal by day and meal."""
+    """Migration 26 groups entries already logged from a meal by day and meal."""
     path = tmp_path / "old.sqlite3"
     conn = db.connect(path)
     for i, script in enumerate(db.MIGRATIONS[:25], start=1):

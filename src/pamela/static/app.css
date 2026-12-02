@@ -280,7 +280,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 60%, transpa
 .log-table td .quick-tag { font-size: .72rem; color: var(--text-3); margin-left: 6px; }
 .log-table td .entry-link { text-decoration: none; font-size: .8rem; opacity: .6; }
 .log-table td .entry-link:hover, .log-table td .entry-link:focus-visible { opacity: 1; }
-/* a saved meal as logged: a header row with its totals, then its foods, indented */
+/* a meal as logged: a header row with its totals, then its foods, indented */
 .log-table tr.log-group td { font-weight: 500; }
 .log-table tr.log-group td.count { color: var(--text-3); font-size: .8rem; white-space: nowrap; }
 .log-table tr.log-group .fold { width: 1.4em; padding: 0; color: var(--text-2); }
@@ -358,7 +358,7 @@ td > .tags { display: flex; margin-top: 3px; }
 .tag-pick input:checked + span::before { background: currentColor; box-shadow: inset 0 0 0 2px var(--tb); }
 .tag-pick input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* --- saved meal draft & item tables ------------------------------------ */
+/* --- meal draft & item tables ------------------------------------ */
 .draft {
   border: 1.5px dashed var(--accent-2-line); border-radius: 8px; padding: 12px; margin-bottom: 14px;
   background: var(--accent-2-soft);
@@ -531,7 +531,7 @@ th[aria-sort] { color: var(--text); }
 #sm-filter { width: 200px; }
 .foods-table tr.editing td, .at-table tr.editing td { background: var(--accent-2-soft); }
 
-/* --- saved meals view ------------------------------------------------- */
+/* --- meals view ------------------------------------------------- */
 .meals-grid { display: grid; gap: var(--gap); align-items: start; grid-template-columns: minmax(460px, 640px) minmax(0, 1fr); }
 @media (max-width: 1299px) { .meals-grid { grid-template-columns: minmax(0, 1fr); } }
 .sm-form { display: flex; flex-direction: column; gap: 12px; }
@@ -1202,3 +1202,29 @@ tr.unpicked td[data-k] { color: var(--text-3); font-style: italic; }
 .row-btn.all-left { display: block; margin: 3px 0 0 auto; font-size: .78rem; white-space: nowrap; }
 .ailments .feel-row { align-items: start; }
 .ailments .feel-group { padding-top: 5px; }
+
+/* --- stocked meals: made, kept in stock, eaten a serving at a time ------------------- */
+.eat-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin-bottom: 8px; }
+.eat-fields input { width: 100px; }
+.eat-fields .preview { flex-basis: auto; flex: 1 1 260px; margin-bottom: 7px; }
+.log-table td .stock-tag { font-size: .72rem; color: var(--text-3); margin-left: 6px; cursor: help; white-space: nowrap; }
+.stock-main { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.stocked-card[hidden] { display: none; }
+.stocked-table { table-layout: fixed; min-width: 600px; }
+.stocked-table th:nth-child(2) { width: 130px; }
+.stocked-table th:nth-child(3) { width: 100px; }
+.stocked-table th:nth-child(4) { width: 110px; }
+.stocked-table th:nth-child(5) { width: 170px; }
+.stocked-table th.act { width: 190px; }
+.stocked-table td { vertical-align: middle; }
+.stocked-table td:first-child { overflow-wrap: anywhere; }
+.stocked-table td.n, .stocked-table td:nth-child(4), .stocked-table td:nth-child(5) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stocked-table td.n small, .stocked-table td:nth-child(4) small { color: var(--text-3); }
+.stocked-table .act { text-align: right; white-space: nowrap; }
+.stocked-table .add-to { font-size: .8rem; color: var(--accent); }
+.stocked-table .stocked-where { display: block; font-size: .8rem; font-weight: 400; color: var(--text-3); }
+.stocked-table tr.flash td { animation: row-flash 1.8s ease-out; }
+.sm-stocked { font-size: .78rem; font-weight: 400; color: var(--text-2); white-space: nowrap; margin-left: 6px; }
+.fridge-foods li.ff-meal .ff-name { font-weight: 500; }
+.move-dialog-meal .move-qty, .move-dialog-meal #move-chips { display: none; }
+#keep-dialog .keep-eat[hidden] { display: none; }

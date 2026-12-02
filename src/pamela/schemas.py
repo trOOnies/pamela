@@ -387,7 +387,7 @@ class FavoriteIn(_In):
     favorite: bool
 
 
-# --- saved meals -------------------------------------------------------------
+# --- meals -------------------------------------------------------------
 
 
 class SavedMealItemIn(_In):
@@ -457,7 +457,7 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 
 
 class ReminderIn(_In):
-    """A reminder to eat one food or one saved meal: ``food_id`` or ``saved_meal_id``."""
+    """A reminder to eat one food or one meal: ``food_id`` or ``saved_meal_id``."""
 
     food_id: int | None = None
     saved_meal_id: int | None = None
@@ -547,10 +547,19 @@ class Entry(Macros):
     saved_meal_name: str | None = None
     meal_log_id: int | None = Field(
         None,
-        description="The logged saved meal it's part of (DELETE /meal-logs/{id} deletes it all)",
+        description="The logged meal it's part of (DELETE /meal-logs/{id} deletes it all)",
     )
-    meal_log_name: str | None = Field(None, description="That saved meal's name when it was logged")
+    meal_log_name: str | None = Field(None, description="That meal's name when it was logged")
     eaten_out: bool = Field(False, description="Eaten out: not taken from Groceries")
+    from_stocked_meal: bool = Field(
+        False, description="Eaten from a stocked meal: never taken from Groceries (the meal was)"
+    )
+    stocked_meal_id: int | None = Field(
+        None, description="The stocked meal its meal log is a portion of, if any"
+    )
+    log_servings: float | None = Field(
+        None, description="How many servings of that stocked meal the meal log is"
+    )
     food_group: str = Field("", description="Its food's group; '' = none (or a quick add)")
     b12_ug: float | None = Field(None, description="Vitamin B12 (µg); null = not known")
     vit_d_ug: float | None = Field(None, description="Vitamin D (µg); null = not known")
@@ -558,7 +567,7 @@ class Entry(Macros):
 
 
 class FoodOrderItem(_In):
-    """A food logged on its own (entry_id) or a logged saved meal (meal_log_id)."""
+    """A food logged on its own (entry_id) or a logged meal (meal_log_id)."""
 
     entry_id: int | None = None
     meal_log_id: int | None = None
@@ -586,7 +595,8 @@ class FoodUses(BaseModel):
 
     food_id: int
     entries: int = Field(0, description="Times logged, ever (those days keep their values)")
-    saved_meals: list[str] = Field([], description="Saved meals it's in, by name")
+    saved_meals: list[str] = Field([], description="Meals it's in, by name")
+    stocked_meals: list[str] = Field([], description="Stocked meals made with it, by name")
     lots: int = Field(0, description="Lots of it bought in Carts")
     fridge: bool = Field(False, description="It's in a Fridge sector")
     shopping: bool = Field(False, description="It's on the shopping list")
@@ -599,13 +609,98 @@ class ActivityOrderIn(_In):
 
 
 class EntryBatchIn(_In):
-    """Several catalog foods logged at once, e.g. a saved meal after editing it."""
+    """Several catalog foods logged at once, e.g. a meal after editing it."""
 
     day: dt.date
     meal: str = Field(min_length=1)
     items: list[SavedMealItemIn] = Field(min_length=1, max_length=100)
     saved_meal_id: int | None = Field(None, description="The meal they come from, if any")
     eaten_out: bool = Field(False, description="Eaten out: never taken from Groceries")
+
+
+# --- stocked meals ------------------------------------------------------------
+
+
+def _expiry_after_making(made_on: dt.date, expires_on: dt.date | None) -> None:
+    if expires_on is not None and expires_on < made_on:
+        raise ValueError("the expiry date can't be before the day it was made")
+
+
+SERVINGS_MAX = 1000
+
+
+class StockedMealIn(_In):
+    """A meal made on ``made_on`` and kept in the stock for later: its foods at the amounts
+    really used, for all of its ``servings``. Homemade, they're taken from Groceries."""
+
+    name: str = Field(min_length=1, max_length=200)
+    saved_meal_id: int | None = Field(None, description="The meal it was made from, if any")
+    made_on: dt.date
+    servings: float = Field(gt=0, le=SERVINGS_MAX, description="How many servings it makes")
+    homemade: bool = Field(True, description="Its foods come from Groceries; else none do")
+    expires_on: dt.date | None = None
+    sector_id: int | None = Field(None, description="Where it's kept in Fridge; None = no sector")
+    items: list[SavedMealItemIn] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def _dates(self) -> StockedMealIn:
+        _expiry_after_making(self.made_on, self.expires_on)
+        return self
+
+
+class StockedMealUpdateIn(_In):
+    """What can change once it's made. Changing its servings changes how much of each food
+    a serving is, also in what was eaten of it already."""
+
+    name: str = Field(min_length=1, max_length=200)
+    servings: float = Field(gt=0, le=SERVINGS_MAX)
+    expires_on: dt.date | None = None
+    sector_id: int | None = None
+
+
+class PortionIn(_In):
+    """Some servings of a stocked meal, eaten on a day in a meal."""
+
+    day: dt.date
+    meal: str = Field(min_length=1)
+    servings: float = Field(gt=0, le=SERVINGS_MAX)
+
+
+class ThrowOutIn(_In):
+    day: dt.date = Field(description="When it was thrown out")
+    servings: float | None = Field(None, gt=0, description="How many; null = all that's left")
+
+
+class StockedMealItem(Macros):
+    id: int
+    food_id: int
+    name: str
+    brand: str
+    unit: str
+    quantity: float = Field(description="In all of its servings")
+    food_group: str = ""
+    from_stock: float = Field(0, description="How much of it was taken from Groceries")
+
+
+class StockedMeal(BaseModel):
+    id: int
+    name: str
+    saved_meal_id: int | None = None
+    made_on: dt.date
+    servings: float
+    homemade: bool
+    expires_on: dt.date | None = None
+    sector_id: int | None = None
+    sector_name: str | None = None
+    sector_emoji: str = ""
+    eaten: float = Field(0, description="Servings logged as eaten")
+    portions: int = Field(0, description="Times some of it was logged")
+    thrown_out: float = Field(0, description="Servings thrown out")
+    thrown_on: dt.date | None = None
+    left: float = Field(description="Servings left")
+    items: list[StockedMealItem]
+    totals: Macros = Field(description="All of it")
+    per_serving: Macros
 
 
 # --- groceries ---------------------------------------------------------------
@@ -787,6 +882,12 @@ class StockNutrition(BaseModel):
 
 class Groceries(BaseModel):
     items: list[StockItem]
+    stocked_meals: list[StockedMeal] = Field(
+        default_factory=list, description="Meals made and kept for later, with servings left"
+    )
+    thrown_meals: list[StockedMeal] = Field(
+        default_factory=list, description="Stocked meals thrown out in the last 30 days"
+    )
     nutrition: StockNutrition
     carts: list[Cart] = Field(description="Newest first")
     expired: list[Expiry] = Field(
@@ -804,6 +905,17 @@ class FridgeSectorIn(_In):
 
 class FridgeOrderIn(_In):
     ids: list[int] = Field(description="Every sector's id, in the new order")
+
+
+class FridgeTakeOutIn(_In):
+    """Some of a food, from one sector (or from no sector), thrown out or eaten by someone
+    else: like taking it out of a cart's item in Stock, from the carts it's used from first."""
+
+    food_id: int
+    sector_id: int | None = Field(description="Where it is; None = not in a sector")
+    quantity: float | None = Field(None, gt=0, description="null = all that's there")
+    day: dt.date
+    kind: TakenOutKind = Field("expired", description="'others' = someone else ate it")
 
 
 class FridgeMoveIn(_In):
@@ -855,6 +967,9 @@ class Fridge(BaseModel):
     unsorted: list[FridgeFood] = Field(description="Stock that isn't in a sector")
     recently_out: list[RecentlyOut] = Field(
         default_factory=list, description="Ran out in the last 30 days, newest first"
+    )
+    stocked_meals: list[StockedMeal] = Field(
+        default_factory=list, description="Meals in stock, each in its sector (or none)"
     )
 
 
@@ -1060,12 +1175,13 @@ WIPE_TARGETS = {
     "fridge": ("Fridge sectors", "Every sector in Fridge. Foods and groceries stay"),
     "groceries": (
         "Groceries",
-        "Every cart, and all your stock with it. Logged days stay as they are",
+        "Every cart, and all your stock with it (stocked meals too). Logged days stay as "
+        "they are",
     ),
     "reminders": ("Reminders", "Every reminder to eat a food or a meal"),
     "foods": (
         "Food catalog",
-        "Every food in Foods. Logged days keep their values; saved meals and groceries lose "
+        "Every food in Foods. Logged days keep their values; meals and groceries lose "
         "those foods",
     ),
 }

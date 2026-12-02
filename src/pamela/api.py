@@ -66,10 +66,12 @@ from .schemas import (
     FridgeOrderIn,
     FridgeSector,
     FridgeSectorIn,
+    FridgeTakeOutIn,
     Groceries,
     HistoryDay,
     Lot,
     Macros,
+    PortionIn,
     Profile,
     ProfileIn,
     Reminder,
@@ -79,8 +81,12 @@ from .schemas import (
     ShoppingItem,
     ShoppingItemIn,
     ShoppingNoteIn,
+    StockedMeal,
+    StockedMealIn,
+    StockedMealUpdateIn,
     Target,
     TargetIn,
+    ThrowOutIn,
     Vocabulary,
     WipeIn,
     gender_group,
@@ -313,10 +319,10 @@ def update_target(key: str, target: TargetIn, conn: Conn) -> dict:
 # --- foods -------------------------------------------------------------------
 
 # What's left of each lot: its quantity minus everything eaten (by the user or by
-# others) or thrown out.
+# others) or thrown out. What went into a stocked meal counts as eaten.
 _LOT_LEFT = """
     SELECT l.*, c.bought_on, c.store, c.gift,
-           COALESCE(SUM(CASE WHEN u.kind = 'eaten' THEN u.quantity END), 0) AS eaten,
+           COALESCE(SUM(CASE WHEN u.kind IN ('eaten', 'cooked') THEN u.quantity END), 0) AS eaten,
            COALESCE(SUM(CASE WHEN u.kind = 'expired' THEN u.quantity END), 0) AS expired,
            COALESCE(SUM(CASE WHEN u.kind = 'others' THEN u.quantity END), 0) AS others,
            l.quantity - COALESCE(SUM(u.quantity), 0) AS remaining
@@ -451,8 +457,9 @@ def _meta_check(conn: sqlite3.Connection, food: FoodIn, food_id: int | None = No
     if food.is_meta and not old["is_meta"]:
         busy = conn.execute(
             """SELECT EXISTS (SELECT 1 FROM stock_lots WHERE food_id = ?)
-                   OR EXISTS (SELECT 1 FROM fridge_places WHERE food_id = ?) AS busy""",
-            (food_id, food_id),
+                   OR EXISTS (SELECT 1 FROM fridge_places WHERE food_id = ?)
+                   OR EXISTS (SELECT 1 FROM stocked_meal_items WHERE food_id = ?) AS busy""",
+            (food_id, food_id, food_id),
         ).fetchone()["busy"]
         if busy:
             raise HTTPException(
@@ -509,7 +516,7 @@ def _food_uses(conn: sqlite3.Connection, ids: list[int]) -> list[dict]:
     ids = list(dict.fromkeys(ids))
     marks = ", ".join("?" * len(ids))
     found = {r["id"] for r in conn.execute(f"SELECT id FROM foods WHERE id IN ({marks})", ids)}
-    out = {i: {"food_id": i, "saved_meals": []} for i in ids if i in found}
+    out = {i: {"food_id": i, "saved_meals": [], "stocked_meals": []} for i in ids if i in found}
 
     counted = (
         ("entries", "food_entries", "food_id"),
@@ -533,6 +540,13 @@ def _food_uses(conn: sqlite3.Connection, ids: list[int]) -> list[dict]:
         ids,
     ):
         out[r["food_id"]]["saved_meals"].append(r["name"])
+    for r in conn.execute(
+        f"""SELECT DISTINCT i.food_id, m.name FROM stocked_meal_items i
+            JOIN stocked_meals m ON m.id = i.stocked_meal_id
+            WHERE i.food_id IN ({marks}) ORDER BY m.name COLLATE NOCASE""",
+        ids,
+    ):
+        out[r["food_id"]]["stocked_meals"].append(r["name"])
     for u in out.values():
         u["fridge"], u["shopping"] = bool(u.get("fridge")), bool(u.get("shopping"))
     return list(out.values())
@@ -556,6 +570,7 @@ def delete_foods(body: FoodIdsIn, conn: Conn) -> Response:
         conn.rollback()
         raise _not_found("food")
     _drop_empty_carts(conn)
+    _drop_empty_stocked_meals(conn)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -634,15 +649,16 @@ def _refresh_entries(conn: sqlite3.Connection, food_id: int) -> None:
 @router.delete("/foods/{food_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_food(food_id: int, conn: Conn) -> Response:
     """Logged entries keep their macro snapshot; they just lose the link.
-    The food is also removed from any saved meal and cart that contains it; a cart
-    left empty goes too."""
+    The food is also removed from any meal, stocked meal and cart that contains it; a
+    cart or stocked meal left empty goes too."""
     if conn.execute("DELETE FROM foods WHERE id = ?", (food_id,)).rowcount == 0:
         raise _not_found("food")
     _drop_empty_carts(conn)
+    _drop_empty_stocked_meals(conn)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# --- saved meals -------------------------------------------------------------
+# --- meals -------------------------------------------------------------
 
 _ITEM_COLS = ", ".join(
     f"f.{c}"
@@ -738,7 +754,7 @@ def _saved_meals(conn: sqlite3.Connection, saved_meal_id: int | None = None) -> 
 def _saved_meal(conn: sqlite3.Connection, saved_meal_id: int) -> dict:
     found = _saved_meals(conn, saved_meal_id)
     if not found:
-        raise _not_found("saved meal")
+        raise _not_found("meal")
     return found[0]
 
 
@@ -784,7 +800,7 @@ def update_saved_meal(saved_meal_id: int, meal: SavedMealIn, conn: Conn) -> dict
         (meal.name, json.dumps(meal.default_meals), meal.recipe, meal.place, saved_meal_id),
     )
     if cur.rowcount == 0:
-        raise _not_found("saved meal")
+        raise _not_found("meal")
     _store_items(conn, saved_meal_id, meal)
     return _saved_meal(conn, saved_meal_id)
 
@@ -795,7 +811,7 @@ def favorite_saved_meal(saved_meal_id: int, body: FavoriteIn, conn: Conn) -> dic
     if conn.execute(
         "UPDATE saved_meals SET favorite = ? WHERE id = ?", (int(body.favorite), saved_meal_id)
     ).rowcount == 0:
-        raise _not_found("saved meal")
+        raise _not_found("meal")
     return _saved_meal(conn, saved_meal_id)
 
 
@@ -803,7 +819,7 @@ def favorite_saved_meal(saved_meal_id: int, body: FavoriteIn, conn: Conn) -> dic
 def delete_saved_meal(saved_meal_id: int, conn: Conn) -> Response:
     """Entries already logged from it are untouched."""
     if conn.execute("DELETE FROM saved_meals WHERE id = ?", (saved_meal_id,)).rowcount == 0:
-        raise _not_found("saved meal")
+        raise _not_found("meal")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -881,7 +897,7 @@ def _check_target(conn: sqlite3.Connection, r: ReminderIn) -> None:
     if r.food_id is not None:
         _food_row(conn, r.food_id)
     elif not conn.execute("SELECT 1 FROM saved_meals WHERE id = ?", (r.saved_meal_id,)).fetchone():
-        raise _not_found("saved meal")
+        raise _not_found("meal")
 
 
 _REMINDER_FIELDS = (
@@ -986,6 +1002,7 @@ def _entry_values(entry: EntryIn, conn: sqlite3.Connection, config: AppConfig) -
 _ENTRY_SELECT = """
     SELECT e.*, COALESCE((SELECT SUM(quantity) FROM stock_uses WHERE entry_id = e.id), 0)
            AS from_stock, sm.name AS saved_meal_name, ml.name AS meal_log_name,
+           ml.stocked_meal_id, ml.servings AS log_servings,
            COALESCE(f.food_group, '') AS food_group
     FROM food_entries e LEFT JOIN saved_meals sm ON sm.id = e.saved_meal_id
     LEFT JOIN foods f ON f.id = e.food_id
@@ -1020,9 +1037,14 @@ def _next_food_position(conn: sqlite3.Connection, day: str, meal: str) -> int:
     return (row["p"] or 0) + 1
 
 
-def _insert_entry(conn: sqlite3.Connection, entry: EntryIn, config: AppConfig) -> int:
+def _insert_entry(
+    conn: sqlite3.Connection, entry: EntryIn, config: AppConfig, from_stocked_meal: bool = False
+) -> int:
+    """Logs an entry and takes what it eats from Groceries; eaten from a stocked meal,
+    it takes nothing (the meal took its foods when it was made)."""
     values = _entry_values(entry, conn, config)
     values["position"] = _next_food_position(conn, values["day"], values["meal"])
+    values["from_stocked_meal"] = int(from_stocked_meal)
     cols = ", ".join(values)
     marks = ", ".join("?" * len(values))
     cur = conn.execute(
@@ -1039,9 +1061,9 @@ def create_entry(entry: EntryIn, conn: Conn, config: Config) -> dict:
 
 @router.post("/entries/batch", response_model=list[Entry], status_code=status.HTTP_201_CREATED)
 def create_entries(batch: EntryBatchIn, conn: Conn, config: Config) -> list[dict]:
-    """Log several foods into one meal, all or nothing. Logged from a saved meal, they
+    """Log several foods into one meal, all or nothing. Logged from a meal, they
     are grouped under a new meal log, which the Day tab shows (and deletes) as one. A
-    homemade saved meal can't be logged as eaten out, nor one eaten out as homemade."""
+    homemade meal can't be logged as eaten out, nor one eaten out as homemade."""
     sm = _batch_saved_meal(conn, batch)
     log_position = _next_food_position(conn, batch.day.isoformat(), batch.meal)
     ids = _insert_batch(conn, batch, config)
@@ -1056,14 +1078,14 @@ def create_entries(batch: EntryBatchIn, conn: Conn, config: Config) -> list[dict
 
 
 def _batch_saved_meal(conn: sqlite3.Connection, batch: EntryBatchIn) -> dict | None:
-    """The saved meal a batch is logged from, checked against where it's eaten."""
+    """The meal a batch is logged from, checked against where it's eaten."""
     if batch.saved_meal_id is None:
         return None
     sm = conn.execute(
         "SELECT name, place FROM saved_meals WHERE id = ?", (batch.saved_meal_id,)
     ).fetchone()
     if sm is None:
-        raise HTTPException(UNPROCESSABLE, "saved meal not found")
+        raise HTTPException(UNPROCESSABLE, "meal not found")
     if sm["place"] == "home" and batch.eaten_out:
         raise HTTPException(UNPROCESSABLE, f"“{sm['name']}” is homemade: it can't be eaten out")
     if sm["place"] == "out" and not batch.eaten_out:
@@ -1105,7 +1127,7 @@ def update_entry(entry_id: int, entry: EntryIn, conn: Conn, config: Config) -> d
         values["position"] = _next_food_position(conn, values["day"], values["meal"])
     sets = ", ".join(f"{k} = ?" for k in values)
     conn.execute(f"UPDATE food_entries SET {sets} WHERE id = ?", (*values.values(), entry_id))
-    _take_stock(conn, entry_id, values)
+    _take_stock(conn, entry_id, values | {"from_stocked_meal": old["from_stocked_meal"]})
     _drop_empty_meal_logs(conn)
     return _entry_row(conn, entry_id)
 
@@ -1125,14 +1147,20 @@ def delete_entry(entry_id: int, conn: Conn) -> Response:
 def update_meal_log(
     meal_log_id: int, batch: EntryBatchIn, conn: Conn, config: Config
 ) -> list[dict]:
-    """Logs a saved meal again in place of how it was logged, all or nothing: its foods
+    """Logs a meal again in place of how it was logged, all or nothing: its foods
     are replaced by ``items`` (what they took from Groceries goes back first, and the
     new ones take from there). Moved to another day or meal, it goes after what's there;
-    else it keeps its place. A saved meal deleted since (``saved_meal_id`` null) keeps
+    else it keeps its place. A meal deleted since (``saved_meal_id`` null) keeps
     the name it was logged with."""
     log = conn.execute("SELECT * FROM meal_logs WHERE id = ?", (meal_log_id,)).fetchone()
     if log is None:
         raise _not_found("meal log")
+    if log["servings"] is not None:
+        raise HTTPException(
+            UNPROCESSABLE,
+            "it was eaten from a stocked meal: change how many servings of it (PUT "
+            f"/api/meal-logs/{meal_log_id}/portion)",
+        )
     sm = _batch_saved_meal(conn, batch)
     day, meal = batch.day.isoformat(), batch.meal
     _give_back_entries(conn, "meal_log_id = ?", (meal_log_id,))
@@ -1151,8 +1179,9 @@ def update_meal_log(
 
 @router.delete("/meal-logs/{meal_log_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_meal_log(meal_log_id: int, conn: Conn) -> Response:
-    """A saved meal as it was logged on a day, with all of its entries. What they took
-    from Groceries goes back there, and to the Fridge's sectors they came from."""
+    """A meal as it was logged on a day, with all of its entries. What they took from
+    Groceries goes back there, and to the Fridge's sectors they came from; eaten from a
+    stocked meal, its servings are back in it."""
     _give_back_entries(conn, "meal_log_id = ?", (meal_log_id,))
     if conn.execute("DELETE FROM meal_logs WHERE id = ?", (meal_log_id,)).rowcount == 0:
         raise _not_found("meal log")
@@ -1190,7 +1219,7 @@ def reorder_food(day: dt.date, order: FoodOrderIn, conn: Conn) -> Response:
                 "UPDATE food_entries SET meal = ? WHERE meal_log_id = ?", (it.meal, it.meal_log_id)
             )
         if n == 0:
-            raise HTTPException(UNPROCESSABLE, "not logged on that day (or part of a saved meal)")
+            raise HTTPException(UNPROCESSABLE, "not logged on that day (or part of a meal)")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -1224,47 +1253,64 @@ def _open_lots(conn: sqlite3.Connection, food_id: int, day: str) -> list[dict]:
     ).fetchall()
 
 
+# What takes food from Groceries: a logged entry (it's eaten) or an item of a stocked
+# meal (it's cooked), as the column naming it in stock_uses and entry_places, and its id.
+Owner = tuple[Literal["entry_id", "stocked_item_id"], int]
+_USE_KIND = {"entry_id": "eaten", "stocked_item_id": "cooked"}
+
+
 def _take_stock(conn: sqlite3.Connection, entry_id: int, values: dict) -> None:
     """(Re)takes what a logged entry ate from Groceries, as far as there is any. An
-    entry eating more than is left simply takes what's there; food eaten out takes
-    nothing (and gives back what it took, when an entry is changed to eaten out).
+    entry eating more than is left simply takes what's there; food eaten out, or eaten
+    from a stocked meal, takes nothing (and gives back what it took, when an entry is
+    changed to eaten out)."""
+    skip = values["eaten_out"] or values.get("from_stocked_meal")
+    need = 0 if skip else values["quantity"] or 0
+    _retake(conn, ("entry_id", entry_id), values["food_id"], values["day"], need)
 
-    What it eats on top of before leaves the Fridge by sector priority; what it gives
-    back (eating less now) goes back to the sectors it came from."""
-    food_id = values["food_id"]
+
+def _retake(
+    conn: sqlite3.Connection, owner: Owner, food_id: int | None, day: str, need: float
+) -> None:
+    """Makes what ``owner`` takes from Groceries ``need`` of ``food_id`` (as far as there
+    is any, bought by ``day``), in place of what it took before.
+
+    What it takes on top of before leaves the Fridge by sector priority; what it gives
+    back (taking less now) goes back to the sectors it came from."""
+    col, oid = owner
     _settle_places(conn)
     # changed to another food: what it took of the old one goes back where it was
-    _give_back(conn, "entry_id = ? AND food_id IS NOT ?", (entry_id, food_id))
+    _give_back(conn, f"{col} = ? AND food_id IS NOT ?", (oid, food_id))
     places = _places(conn).get(food_id, []) if food_id is not None else []
-    had = _entry_took(conn, entry_id, food_id)  # this entry's share before the change
-    conn.execute("DELETE FROM stock_uses WHERE entry_id = ?", (entry_id,))
-    need = values["quantity"] or 0
-    if food_id is not None and need > 0 and not values["eaten_out"]:
-        _take_from_lots(conn, entry_id, food_id, values["day"], need)
-    change = _entry_took(conn, entry_id, food_id) - had
+    had = _took(conn, owner, food_id)  # its share before the change
+    conn.execute(f"DELETE FROM stock_uses WHERE {col} = ?", (oid,))
+    if food_id is not None and need > EPS:
+        _take_from_lots(conn, owner, food_id, day, need)
+    change = _took(conn, owner, food_id) - had
     if change > EPS:
-        _eat_from_places(conn, entry_id, places, change)
+        _eat_from_places(conn, owner, places, change)
     elif change < -EPS:
-        _give_back_part(conn, entry_id, had, -change)
+        _give_back_part(conn, owner, had, -change)
     _settle_places(conn)
 
 
-def _entry_took(conn: sqlite3.Connection, entry_id: int, food_id: int | None) -> float:
-    """How much of a food an entry takes from Groceries."""
+def _took(conn: sqlite3.Connection, owner: Owner, food_id: int | None) -> float:
+    """How much of a food an entry (or a stocked meal's item) takes from Groceries."""
+    col, oid = owner
     row = conn.execute(
         "SELECT COALESCE(SUM(u.quantity), 0) AS q FROM stock_uses u "
-        "JOIN stock_lots l ON l.id = u.lot_id WHERE u.entry_id = ? AND l.food_id = ?",
-        (entry_id, food_id),
+        f"JOIN stock_lots l ON l.id = u.lot_id WHERE u.{col} = ? AND l.food_id = ?",
+        (oid, food_id),
     ).fetchone()
     return row["q"]
 
 
 def _eat_from_places(
-    conn: sqlite3.Connection, entry_id: int, places: list[dict], qty: float
+    conn: sqlite3.Connection, owner: Owner, places: list[dict], qty: float
 ) -> None:
-    """Takes ``qty`` eaten of a food out of its places (as they were before eating it),
+    """Takes ``qty`` eaten (or cooked) of a food out of its places (as they were before),
     the first sector in the Fridge first and what's in no sector last, and has the entry
-    remember how much it took from each sector."""
+    (or the stocked meal's item) remember how much it took from each sector."""
     if qty <= EPS or not places:
         return
     pos = {r["id"]: r["position"] for r in conn.execute("SELECT id, position FROM fridge_sectors")}
@@ -1278,8 +1324,9 @@ def _eat_from_places(
             continue
         _take_from_place(conn, pl, take)
         conn.execute(
-            "INSERT INTO entry_places (entry_id, food_id, sector_id, quantity) VALUES (?, ?, ?, ?)",
-            (entry_id, pl["food_id"], pl["sector_id"], take),
+            f"INSERT INTO entry_places ({owner[0]}, food_id, sector_id, quantity) "
+            "VALUES (?, ?, ?, ?)",
+            (owner[1], pl["food_id"], pl["sector_id"], take),
         )
         qty -= take
         if qty <= EPS:
@@ -1296,7 +1343,7 @@ def _add_to_place(conn: sqlite3.Connection, food_id: int, sector_id: int, qty: f
 
 def _give_back(conn: sqlite3.Connection, where: str, params: tuple) -> None:
     """Puts back in their sectors all that the entry_places matching ``where`` took (the
-    entries are being deleted, or no longer eat that food)."""
+    entries or stocked meals are being deleted, or no longer take that food)."""
     rows = conn.execute(
         f"SELECT food_id, sector_id, SUM(quantity) AS q FROM entry_places WHERE {where} "
         "GROUP BY food_id, sector_id",
@@ -1315,12 +1362,12 @@ def _give_back_entries(conn: sqlite3.Connection, where: str, params: tuple = ())
     )
 
 
-def _give_back_part(conn: sqlite3.Connection, entry_id: int, had: float, qty: float) -> None:
-    """An entry that took ``had`` now eats ``qty`` less: the reverse of eating it. What it
-    took from no sector goes back first (it was eaten last), then the sectors, the last
-    one it ate from first."""
+def _give_back_part(conn: sqlite3.Connection, owner: Owner, had: float, qty: float) -> None:
+    """An entry (or a stocked meal's item) that took ``had`` now takes ``qty`` less: the
+    reverse of eating it. What it took from no sector goes back first (it was eaten
+    last), then the sectors, the last one it ate from first."""
     rows = conn.execute(
-        "SELECT * FROM entry_places WHERE entry_id = ? ORDER BY id DESC", (entry_id,)
+        f"SELECT * FROM entry_places WHERE {owner[0]} = ? ORDER BY id DESC", (owner[1],)
     ).fetchall()
     qty -= max(0.0, had - sum(r["quantity"] for r in rows))
     for r in rows:
@@ -1338,14 +1385,14 @@ def _give_back_part(conn: sqlite3.Connection, entry_id: int, had: float, qty: fl
 
 
 def _take_from_lots(
-    conn: sqlite3.Connection, entry_id: int, food_id: int, day: str, need: float
+    conn: sqlite3.Connection, owner: Owner, food_id: int, day: str, need: float
 ) -> None:
+    col, oid = owner
     for lot in _open_lots(conn, food_id, day):
         take = min(lot["remaining"], need)
         conn.execute(
-            "INSERT INTO stock_uses (lot_id, kind, entry_id, day, quantity) "
-            "VALUES (?, 'eaten', ?, ?, ?)",
-            (lot["id"], entry_id, day, take),
+            f"INSERT INTO stock_uses (lot_id, kind, {col}, day, quantity) VALUES (?, ?, ?, ?, ?)",
+            (lot["id"], _USE_KIND[col], oid, day, take),
         )
         need -= take
         if need <= EPS:
@@ -1510,8 +1557,11 @@ def read_groceries(
     for ev in expired:
         f = foods[ev["food_id"]]
         ev.update(name=f["name"], brand=f["brand"], unit=f["unit"], food_group=f["food_group"])
+    stocked = _stocked_meals(conn, every=True)
     return {
         "items": items,
+        "stocked_meals": [m for m in stocked if m["left"] > EPS],
+        "thrown_meals": [m for m in stocked if m["thrown_out"] > EPS and m["thrown_on"] >= since],
         "nutrition": _stock_nutrition(conn, items),
         "carts": _carts(conn),
         "expired": expired,
@@ -1542,18 +1592,29 @@ def _stock_nutrition(conn: sqlite3.Connection, items: list[dict]) -> dict:
 
 
 def _fill_shortfalls(conn: sqlite3.Connection, food_id: int, since: str) -> None:
-    """Entries of a food logged on or after ``since`` that couldn't take all they ate
-    (nothing was in stock yet) take the rest now, oldest first. This way a cart
-    entered a few days late still covers what was eaten from it meanwhile."""
+    """Entries of a food logged on or after ``since`` (and homemade stocked meals made
+    since then) that couldn't take all they ate (nothing was in stock yet) take the rest
+    now, oldest first. This way a cart entered a few days late still covers what was
+    eaten or cooked from it meanwhile."""
     rows = conn.execute(
-        """SELECT e.id, e.day, e.quantity - COALESCE(SUM(u.quantity), 0) AS short
+        """SELECT 'entry_id' AS col, e.id AS id, e.day AS day, e.created_at AS created_at,
+                  e.quantity - COALESCE(SUM(u.quantity), 0) AS short
            FROM food_entries e LEFT JOIN stock_uses u ON u.entry_id = e.id
            WHERE e.food_id = ? AND e.day >= ? AND e.quantity IS NOT NULL AND NOT e.eaten_out
-           GROUP BY e.id HAVING short > ? ORDER BY e.day, e.created_at, e.id""",
-        (food_id, since, EPS),
+             AND NOT e.from_stocked_meal
+           GROUP BY e.id HAVING short > ?
+           UNION ALL
+           SELECT 'stocked_item_id' AS col, i.id, m.made_on, m.created_at,
+                  i.quantity - COALESCE(SUM(u.quantity), 0) AS short
+           FROM stocked_meal_items i JOIN stocked_meals m ON m.id = i.stocked_meal_id
+           LEFT JOIN stock_uses u ON u.stocked_item_id = i.id
+           WHERE i.food_id = ? AND m.made_on >= ? AND m.homemade
+           GROUP BY i.id HAVING short > ?
+           ORDER BY day, created_at, id""",
+        (food_id, since, EPS, food_id, since, EPS),
     ).fetchall()
-    for e in rows:
-        _take_from_lots(conn, e["id"], food_id, e["day"], e["short"])
+    for r in rows:
+        _take_from_lots(conn, (r["col"], r["id"]), food_id, r["day"], r["short"])
 
 
 def _store_cart_items(conn: sqlite3.Connection, cart_id: int, cart: CartIn) -> set[int]:
@@ -1667,9 +1728,10 @@ def update_cart(cart_id: int, cart: CartIn, conn: Conn) -> dict:
         (day, cart.store, cart_id),
     )
     foods = _store_cart_items(conn, cart_id, cart)
-    # Bought later than thought: what was eaten before that day didn't come from it.
+    # Bought later than thought: what was eaten (or cooked) before that day didn't come
+    # from it.
     conn.execute(
-        "DELETE FROM stock_uses WHERE kind = 'eaten' AND day < ? "
+        "DELETE FROM stock_uses WHERE kind IN ('eaten', 'cooked') AND day < ? "
         "AND lot_id IN (SELECT id FROM stock_lots WHERE cart_id = ?)",
         (day, cart_id),
     )
@@ -1853,6 +1915,364 @@ def delete_expired(use_id: int, conn: Conn) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+# --- stocked meals ----------------------------------------------------------------
+#
+# A meal made on a day and kept for later, as so many servings. Homemade, its items took
+# their foods from Groceries (and the Fridge's sectors) when it was made; else nothing.
+# Eating some of it is a meal log of so many servings, whose entries are each item's
+# share and take nothing from Groceries. What's left is its servings minus those eaten
+# and those thrown out.
+
+
+_STOCKED_ITEM_COLS = ", ".join(
+    f"f.{c}" for c in ("name", "brand", "unit", "basis_qty", "food_group", *MACRO_FIELDS)
+)
+
+
+def _stocked_meals(
+    conn: sqlite3.Connection, stocked_meal_id: int | None = None, every: bool = False
+) -> list[dict]:
+    """Stocked meals with servings left (``every``: also the ones finished or thrown
+    out), the first to expire first, then the oldest."""
+    one = stocked_meal_id is not None
+    where, params = ("WHERE m.id = ?", (stocked_meal_id,)) if one else ("", ())
+    meals = conn.execute(
+        f"""SELECT m.*, s.name AS sector_name, COALESCE(s.emoji, '') AS sector_emoji,
+                   COALESCE(e.eaten, 0) AS eaten, COALESCE(e.portions, 0) AS portions
+            FROM stocked_meals m LEFT JOIN fridge_sectors s ON s.id = m.sector_id
+            LEFT JOIN (SELECT stocked_meal_id, SUM(servings) AS eaten, COUNT(*) AS portions
+                       FROM meal_logs WHERE stocked_meal_id IS NOT NULL
+                       GROUP BY stocked_meal_id) e ON e.stocked_meal_id = m.id
+            {where}
+            ORDER BY m.expires_on IS NULL, m.expires_on, m.made_on, m.id""",
+        params,
+    ).fetchall()
+    item_where = "WHERE i.stocked_meal_id = ?" if one else ""
+    items = conn.execute(
+        f"""SELECT i.id, i.stocked_meal_id, i.quantity, f.id AS food_id, {_STOCKED_ITEM_COLS},
+                   COALESCE((SELECT SUM(u.quantity) FROM stock_uses u
+                             WHERE u.stocked_item_id = i.id), 0) AS from_stock
+            FROM stocked_meal_items i JOIN foods f ON f.id = i.food_id
+            {item_where} ORDER BY i.position, i.id""",
+        params,
+    ).fetchall()
+    by_meal: dict[int, list[dict]] = {m["id"]: [] for m in meals}
+    for it in items:
+        by_meal[it["stocked_meal_id"]].append(it | scale_macros(it, it["quantity"]))
+    out = []
+    for m in meals:
+        left = m["servings"] - m["eaten"] - m["thrown_out"]
+        rows = by_meal[m["id"]]
+        totals = {k: sum(it[k] for it in rows) for k in MACRO_FIELDS}
+        out.append(
+            m
+            | {
+                "left": left if left > EPS else 0,
+                "items": rows,
+                "totals": totals,
+                "per_serving": {k: v / m["servings"] for k, v in totals.items()},
+            }
+        )
+    return out if every else [m for m in out if m["left"] > EPS]
+
+
+def _stocked_meal(conn: sqlite3.Connection, stocked_meal_id: int) -> dict:
+    found = _stocked_meals(conn, stocked_meal_id, every=True)
+    if not found:
+        raise _not_found("stocked meal")
+    return found[0]
+
+
+def _drop_empty_stocked_meals(conn: sqlite3.Connection) -> int:
+    """A stocked meal whose foods were all deleted goes too."""
+    return conn.execute(
+        "DELETE FROM stocked_meals WHERE id NOT IN (SELECT stocked_meal_id FROM stocked_meal_items)"
+    ).rowcount
+
+
+def _check_sector(conn: sqlite3.Connection, sector_id: int | None) -> None:
+    if sector_id is not None and not conn.execute(
+        "SELECT 1 FROM fridge_sectors WHERE id = ?", (sector_id,)
+    ).fetchone():
+        raise HTTPException(UNPROCESSABLE, "sector not found")
+
+
+@router.get("/stocked-meals", response_model=list[StockedMeal])
+def list_stocked_meals(conn: Conn, every: bool = False) -> list[dict]:
+    """Meals made and kept for later, with servings left (``every``: also those finished
+    or thrown out), the first to expire first."""
+    return _stocked_meals(conn, every=every)
+
+
+@router.post("/stocked-meals", response_model=StockedMeal, status_code=status.HTTP_201_CREATED)
+def create_stocked_meal(meal: StockedMealIn, conn: Conn) -> dict:
+    """Make a meal and keep it in the stock. Homemade, its foods are taken from Groceries
+    as they were bought by that day (as far as there's any), and out of the Fridge's
+    sectors like eaten food; else nothing is taken."""
+    _not_future(meal.made_on)
+    ids = {it.food_id for it in meal.items}
+    marks = ", ".join("?" * len(ids))
+    rows = conn.execute(
+        f"SELECT id, name, is_meta FROM foods WHERE id IN ({marks})", (*ids,)
+    ).fetchall()
+    if missing := ids - {r["id"] for r in rows}:
+        raise HTTPException(UNPROCESSABLE, f"food not found: {', '.join(map(str, missing))}")
+    if meta := [r["name"] for r in rows if r["is_meta"]]:
+        raise HTTPException(
+            UNPROCESSABLE, f"pick which one of these meta foods you used: {', '.join(meta)}"
+        )
+    if meal.saved_meal_id is not None and not conn.execute(
+        "SELECT 1 FROM saved_meals WHERE id = ?", (meal.saved_meal_id,)
+    ).fetchone():
+        raise HTTPException(UNPROCESSABLE, "meal not found")
+    _check_sector(conn, meal.sector_id)
+    made_on = meal.made_on.isoformat()
+    sm_id = conn.execute(
+        """INSERT INTO stocked_meals (saved_meal_id, name, made_on, servings, homemade,
+                                      expires_on, sector_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (
+            meal.saved_meal_id,
+            meal.name,
+            made_on,
+            meal.servings,
+            int(meal.homemade),
+            meal.expires_on.isoformat() if meal.expires_on else None,
+            meal.sector_id,
+        ),
+    ).lastrowid
+    for pos, it in enumerate(meal.items):
+        item_id = conn.execute(
+            "INSERT INTO stocked_meal_items (stocked_meal_id, food_id, quantity, position) "
+            "VALUES (?, ?, ?, ?)",
+            (sm_id, it.food_id, it.quantity, pos),
+        ).lastrowid
+        if meal.homemade:
+            _retake(conn, ("stocked_item_id", item_id), it.food_id, made_on, it.quantity)
+    return _stocked_meal(conn, sm_id)
+
+
+@router.get("/stocked-meals/{stocked_meal_id}", response_model=StockedMeal)
+def read_stocked_meal(stocked_meal_id: int, conn: Conn) -> dict:
+    return _stocked_meal(conn, stocked_meal_id)
+
+
+@router.put("/stocked-meals/{stocked_meal_id}", response_model=StockedMeal)
+def update_stocked_meal(stocked_meal_id: int, meal: StockedMealUpdateIn, conn: Conn) -> dict:
+    """Its name, servings, expiry date and sector. With other servings, a serving is
+    another share of it: what was already eaten of it changes to match (the same
+    servings, of the new size). Its servings can't be fewer than were eaten or thrown
+    out."""
+    old = _stocked_meal(conn, stocked_meal_id)
+    used = old["eaten"] + old["thrown_out"]
+    if meal.servings < used - EPS:
+        raise HTTPException(
+            UNPROCESSABLE,
+            f"{used:g} servings of it were already eaten or thrown out: it can't make fewer",
+        )
+    made_on = dt.date.fromisoformat(old["made_on"])
+    if meal.expires_on is not None and meal.expires_on < made_on:
+        raise HTTPException(UNPROCESSABLE, "the expiry date can't be before the day it was made")
+    _check_sector(conn, meal.sector_id)
+    conn.execute(
+        """UPDATE stocked_meals SET name = ?, servings = ?, expires_on = ?, sector_id = ?,
+               updated_at = datetime('now') WHERE id = ?""",
+        (
+            meal.name,
+            meal.servings,
+            meal.expires_on.isoformat() if meal.expires_on else None,
+            meal.sector_id,
+            stocked_meal_id,
+        ),
+    )
+    if abs(meal.servings - old["servings"]) > EPS:
+        _rescale_entries(
+            conn,
+            "meal_log_id IN (SELECT id FROM meal_logs WHERE stocked_meal_id = ?)",
+            (stocked_meal_id,),
+            old["servings"] / meal.servings,
+        )
+    conn.execute(
+        "UPDATE meal_logs SET name = ? WHERE stocked_meal_id = ?", (meal.name, stocked_meal_id)
+    )
+    return _stocked_meal(conn, stocked_meal_id)
+
+
+def _rescale_entries(conn: sqlite3.Connection, where: str, params: tuple, ratio: float) -> None:
+    """Multiplies the amount of the entries matching ``where`` by ``ratio``, and their
+    macros with it (from their food, like any entry; as they were, if it's gone)."""
+    rows = conn.execute(
+        f"SELECT * FROM food_entries WHERE {where} AND quantity IS NOT NULL", params
+    ).fetchall()
+    for e in rows:
+        q = e["quantity"] * ratio
+        food = (
+            conn.execute("SELECT * FROM foods WHERE id = ?", (e["food_id"],)).fetchone()
+            if e["food_id"] is not None
+            else None
+        )
+        if food is not None:
+            values = scale_macros(food, q) | scale_micros(food, q)
+        else:
+            values = {
+                k: (e[k] * ratio if e[k] is not None else None)
+                for k in (*MACRO_FIELDS, *MICRO_FIELDS)
+            }
+        sets = ", ".join(f"{k} = ?" for k in values)
+        conn.execute(
+            f"UPDATE food_entries SET quantity = ?, {sets} WHERE id = ?",
+            (q, *values.values(), e["id"]),
+        )
+
+
+@router.delete("/stocked-meals/{stocked_meal_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_stocked_meal(stocked_meal_id: int, conn: Conn) -> Response:
+    """Made by mistake: it goes, and what it took from Groceries goes back there (and to
+    the Fridge's sectors it came from). Once some of it was eaten it can't be deleted:
+    throw out what's left instead."""
+    m = _stocked_meal(conn, stocked_meal_id)
+    if m["portions"]:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"some of it was eaten already ({m['eaten']:g} servings): throw out what's left "
+            "instead, or delete those meals in the Day tab first",
+        )
+    _give_back(
+        conn,
+        "stocked_item_id IN (SELECT id FROM stocked_meal_items WHERE stocked_meal_id = ?)",
+        (stocked_meal_id,),
+    )
+    conn.execute("DELETE FROM stocked_meals WHERE id = ?", (stocked_meal_id,))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/stocked-meals/{stocked_meal_id}/throw-out", response_model=StockedMeal)
+def throw_out_stocked_meal(stocked_meal_id: int, body: ThrowOutIn, conn: Conn) -> dict:
+    """Some servings of it (or all that's left) went off or were thrown out: they leave the
+    stock, without counting toward your macros. Undo with DELETE."""
+    m = _stocked_meal(conn, stocked_meal_id)
+    _not_future(body.day)
+    if body.day.isoformat() < m["made_on"]:
+        raise HTTPException(UNPROCESSABLE, "it can't be thrown out before the day it was made")
+    if m["left"] <= EPS:
+        raise HTTPException(UNPROCESSABLE, "nothing is left of it")
+    if body.servings is not None and body.servings > m["left"] + EPS:
+        raise HTTPException(UNPROCESSABLE, f"only {m['left']:g} servings of it are left")
+    qty = m["left"] if body.servings is None else min(body.servings, m["left"])
+    conn.execute(
+        "UPDATE stocked_meals SET thrown_out = thrown_out + ?, thrown_on = ? WHERE id = ?",
+        (qty, body.day.isoformat(), stocked_meal_id),
+    )
+    return _stocked_meal(conn, stocked_meal_id)
+
+
+@router.delete("/stocked-meals/{stocked_meal_id}/throw-out", response_model=StockedMeal)
+def undo_throw_out(stocked_meal_id: int, conn: Conn) -> dict:
+    """What was thrown out of it is back in the stock."""
+    _stocked_meal(conn, stocked_meal_id)
+    conn.execute(
+        "UPDATE stocked_meals SET thrown_out = 0, thrown_on = NULL WHERE id = ?",
+        (stocked_meal_id,),
+    )
+    return _stocked_meal(conn, stocked_meal_id)
+
+
+def _log_portion(
+    conn: sqlite3.Connection, config: AppConfig, m: dict, portion: PortionIn
+) -> list[int]:
+    """Logs ``portion.servings`` of stocked meal ``m``: each of its foods' share, taking
+    nothing from Groceries. Checks it was made by then and has that much left."""
+    if portion.day.isoformat() < m["made_on"]:
+        raise HTTPException(
+            UNPROCESSABLE, f"it was made on {m['made_on']}: it can't be eaten before that"
+        )
+    if portion.servings > m["left"] + EPS:
+        left = m["left"]
+        raise HTTPException(
+            UNPROCESSABLE,
+            "none of it is left" if left <= EPS else f"only {left:g} servings of it are left",
+        )
+    if not m["items"]:
+        raise HTTPException(UNPROCESSABLE, "it has no foods left in it")
+    share = portion.servings / m["servings"]
+    return [
+        _insert_entry(
+            conn,
+            EntryIn(
+                day=portion.day,
+                meal=portion.meal,
+                food_id=it["food_id"],
+                quantity=it["quantity"] * share,
+            ),
+            config,
+            from_stocked_meal=True,
+        )
+        for it in m["items"]
+    ]
+
+
+def _saved_meal_link(conn: sqlite3.Connection, m: dict) -> int | None:
+    """The meal a stocked meal was made from, while it's still in Meals."""
+    sm_id = m["saved_meal_id"]
+    if sm_id is None:
+        return None
+    found = conn.execute("SELECT 1 FROM saved_meals WHERE id = ?", (sm_id,)).fetchone()
+    return sm_id if found else None
+
+
+@router.post(
+    "/stocked-meals/{stocked_meal_id}/portions",
+    response_model=list[Entry],
+    status_code=status.HTTP_201_CREATED,
+)
+def eat_stocked_meal(
+    stocked_meal_id: int, portion: PortionIn, conn: Conn, config: Config
+) -> list[dict]:
+    """Eat some servings of it: logged like a meal (one meal log with its foods' share),
+    taking nothing from Groceries, since the meal did when it was made."""
+    m = _stocked_meal(conn, stocked_meal_id)
+    day = portion.day.isoformat()
+    position = _next_food_position(conn, day, portion.meal)
+    ids = _log_portion(conn, config, m, portion)
+    sm_id = _saved_meal_link(conn, m)
+    log_id = conn.execute(
+        """INSERT INTO meal_logs (day, meal, saved_meal_id, name, position, stocked_meal_id,
+                                  servings) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (day, portion.meal, sm_id, m["name"], position, stocked_meal_id, portion.servings),
+    ).lastrowid
+    _link_to_log(conn, ids, sm_id, log_id)
+    return [_entry_row(conn, i) for i in ids]
+
+
+@router.put("/meal-logs/{meal_log_id}/portion", response_model=list[Entry])
+def update_portion(
+    meal_log_id: int, portion: PortionIn, conn: Conn, config: Config
+) -> list[dict]:
+    """Changes what was eaten of a stocked meal: how many servings, and when. Moved to
+    another day or meal, it goes after what's there; else it keeps its place."""
+    log = conn.execute("SELECT * FROM meal_logs WHERE id = ?", (meal_log_id,)).fetchone()
+    if log is None:
+        raise _not_found("meal log")
+    if log["servings"] is None or log["stocked_meal_id"] is None:
+        raise HTTPException(UNPROCESSABLE, "it wasn't eaten from a meal in stock")
+    conn.execute("DELETE FROM food_entries WHERE meal_log_id = ?", (meal_log_id,))
+    # with this one's servings back in it (rolled back if the new ones don't fit)
+    conn.execute("UPDATE meal_logs SET servings = NULL WHERE id = ?", (meal_log_id,))
+    m = _stocked_meal(conn, log["stocked_meal_id"])
+    day = portion.day.isoformat()
+    moved = (day, portion.meal) != (log["day"], log["meal"])
+    position = _next_food_position(conn, day, portion.meal) if moved else log["position"]
+    ids = _log_portion(conn, config, m, portion)
+    sm_id = _saved_meal_link(conn, m)
+    conn.execute(
+        "UPDATE meal_logs SET day = ?, meal = ?, position = ?, servings = ?, saved_meal_id = ? "
+        "WHERE id = ?",
+        (day, portion.meal, position, portion.servings, sm_id, meal_log_id),
+    )
+    _link_to_log(conn, ids, sm_id, meal_log_id)
+    return [_entry_row(conn, i) for i in ids]
+
+
 # --- activity types ----------------------------------------------------------
 
 # Categories keep the order in which they first appear (the seed order).
@@ -2015,6 +2435,7 @@ def _fridge(conn: sqlite3.Connection) -> dict:
         "sectors": [s | {"foods": by_name(by_sector[s["id"]])} for s in sectors],
         "unsorted": by_name(by_sector[None]),
         "recently_out": _recently_out(conn, stock, foods, sectors),
+        "stocked_meals": _stocked_meals(conn),
     }
 
 
@@ -2112,6 +2533,46 @@ def order_sectors(order: FridgeOrderIn, conn: Conn) -> dict:
         "UPDATE fridge_sectors SET position = ? WHERE id = ?",
         [(i, sector_id) for i, sector_id in enumerate(order.ids)],
     )
+    return _fridge(conn)
+
+
+@router.post("/fridge/take-out", response_model=Fridge)
+def take_out_of_sector(body: FridgeTakeOutIn, conn: Conn) -> dict:
+    """Throws out (or someone else ate) some of a food from one sector, or from what's in
+    no sector. It leaves that place, and the stock from the carts it's used from first (the
+    soonest to expire, then the oldest), as when taking out a cart's item in Stock."""
+    _food_row(conn, body.food_id)
+    _not_future(body.day)
+    if body.sector_id is not None:
+        _sector_exists(conn, body.sector_id)
+    _settle_places(conn)
+    places = _places(conn).get(body.food_id, [])
+    src = next((pl for pl in places if pl["sector_id"] == body.sector_id), None)
+    if src is None or src["amount"] <= EPS:
+        raise HTTPException(UNPROCESSABLE, "it isn't there")
+    there = src["amount"]
+    if body.quantity is not None and body.quantity > there + EPS:
+        raise HTTPException(UNPROCESSABLE, f"there are only {there:g} of it there")
+    qty = there if body.quantity is None else min(body.quantity, there)
+    day = body.day.isoformat()
+    lots = _open_lots(conn, body.food_id, day)
+    if sum(lot["remaining"] for lot in lots) < qty - EPS:
+        raise HTTPException(
+            UNPROCESSABLE, "not that much of it was bought by then: pick a later day"
+        )
+    if src["id"] is not None:
+        _take_from_place(conn, src, qty)
+    need = qty
+    for lot in lots:
+        take = min(lot["remaining"], need)
+        conn.execute(
+            "INSERT INTO stock_uses (lot_id, kind, day, quantity) VALUES (?, ?, ?, ?)",
+            (lot["id"], body.kind, day, take),
+        )
+        need -= take
+        if need <= EPS:
+            break
+    _settle_places(conn)
     return _fridge(conn)
 
 
@@ -2349,13 +2810,18 @@ def wipe(body: WipeIn, conn: Conn) -> dict:
         if key == "food_log":
             _give_back_entries(conn, "1")
         counts[key] = conn.execute(f"DELETE FROM {_WIPE_TABLES[key]}").rowcount
+        # the stock goes whole: stocked meals too (what was eaten of them stays logged)
+        if key == "groceries" and (n := conn.execute("DELETE FROM stocked_meals").rowcount):
+            counts["stocked_meals"] = n
     if "foods" in counts and "saved_meals" not in counts:
-        # their items went with the foods: a saved meal left empty goes too
+        # their items went with the foods: a meal left empty goes too
         counts["saved_meals"] = conn.execute(
             "DELETE FROM saved_meals WHERE id NOT IN (SELECT saved_meal_id FROM saved_meal_items)"
         ).rowcount
     if "foods" in counts and "groceries" not in counts:
         counts["groceries"] = _drop_empty_carts(conn)
+    if "foods" in counts and (n := _drop_empty_stocked_meals(conn)):
+        counts["stocked_meals"] = n
     if "food_log" in counts:
         _drop_empty_meal_logs(conn)
     return {"counts": counts}

@@ -1,4 +1,4 @@
-"""Editing what was logged in the Day tab: a logged saved meal is logged again in place
+"""Editing what was logged in the Day tab: a logged meal is logged again in place
 of how it was, all or nothing."""
 
 from __future__ import annotations
