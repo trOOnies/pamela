@@ -12,10 +12,10 @@ from importlib import resources
 from urllib.parse import quote
 
 from fastapi import BackgroundTasks, FastAPI, Request, status
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, db
+from . import __version__, db, security
 from .api import router
 from .config import ConfigError, ConfigStore, Settings, ensure_config_file
 
@@ -82,8 +82,10 @@ def _today_tally(settings: Settings) -> str:
     return f'<ul class="tally" aria-label="Today">{items}</ul>'
 
 
-def farewell_page(settings: Settings) -> str:
+def farewell_page(settings: Settings) -> tuple[str, str]:
+    """The goodbye page, and its Content-Security-Policy (from the template as shipped)."""
     page = (STATIC_DIR / "exit.html").read_text(encoding="utf-8")
+    csp = security.content_security_policy(page)
     logo = (STATIC_DIR / "pamela.svg").read_text(encoding="utf-8")
     try:
         tally = _today_tally(settings)
@@ -97,7 +99,7 @@ def farewell_page(settings: Settings) -> str:
     }
     for key, value in values.items():
         page = page.replace("{{" + key + "}}", value)
-    return page
+    return page, csp
 
 
 def prepare(settings: Settings, config_store: ConfigStore) -> None:
@@ -150,6 +152,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["Cache-Control"] = "no-cache"
         return response
 
+    # Added last, so it runs first: a refused request goes no further.
+    @app.middleware("http")
+    async def _guard(request: Request, call_next):
+        """Only this machine's names as the host, nothing another site starts, and
+        headers that keep the app from being framed, sniffed or embedded."""
+        if not security.host_allowed(request.headers.get("host", ""), settings.allowed_hosts):
+            return PlainTextResponse(
+                "Pamela only answers to this computer's own names (like localhost). "
+                "To reach it by another name, add it to PAMELA_ALLOWED_HOSTS.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        if security.cross_site_refused(request.method, request.headers):
+            response = PlainTextResponse(
+                "Pamela doesn't take requests started by other websites.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        else:
+            response = await call_next(request)
+        response.headers.update(security.HEADERS)
+        response.headers.add_vary_header("Sec-Fetch-Site")
+        return response
+
     app.include_router(router)
 
     @app.post("/api/shutdown", status_code=status.HTTP_202_ACCEPTED, tags=["app"])
@@ -158,12 +182,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         background.add_task(app.state.request_exit)
         return {"detail": "Pamela is closing"}
 
-    @app.get("/exit", include_in_schema=False)
+    @app.post("/exit", include_in_schema=False)
     def exit_page(background: BackgroundTasks) -> HTMLResponse:
         """Say goodbye, then stop the server once the page has been sent. The page
-        carries everything it needs, since nothing answers after it."""
+        carries everything it needs, since nothing answers after it. A POST (the Exit
+        button's form), so no link, image or prefetch can stop Pamela."""
         background.add_task(app.state.request_exit)
-        return HTMLResponse(farewell_page(settings), headers={"Cache-Control": "no-store"})
+        page, csp = farewell_page(settings)
+        return HTMLResponse(
+            page, headers={"Cache-Control": "no-store", "Content-Security-Policy": csp}
+        )
 
     static_dir = str(STATIC_DIR)
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
@@ -171,6 +199,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         # no-cache: always revalidate, so a new frontend shows up on reload.
-        return FileResponse(f"{static_dir}/index.html", headers={"Cache-Control": "no-cache"})
+        page = STATIC_DIR / "index.html"
+        csp = security.content_security_policy(page.read_text(encoding="utf-8"))
+        return FileResponse(
+            str(page), headers={"Cache-Control": "no-cache", "Content-Security-Policy": csp}
+        )
 
     return app

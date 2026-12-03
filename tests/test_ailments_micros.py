@@ -7,6 +7,8 @@ from pamela.app import create_app
 from pamela.config import Settings
 from pamela.tracking import micro_targets
 
+LOCAL = "http://127.0.0.1:8000"  # TestClient's own host name isn't one Pamela answers to
+
 DAY = "2026-11-09"
 
 
@@ -106,10 +108,10 @@ def test_micro_targets_set_once(client):
 
 def test_micro_targets_follow_logged_weight_and_keep_changes(tmp_path):
     settings = Settings(local_dir=tmp_path / "local", info_dir=tmp_path / "info")
-    with TestClient(create_app(settings)) as c:
+    with TestClient(create_app(settings), base_url=LOCAL) as c:
         c.put("/api/targets/b12_ug", json={"periods": [{"start": None, "value": 6}]})
     # a later start never resets them
-    with TestClient(create_app(settings)) as c:
+    with TestClient(create_app(settings), base_url=LOCAL) as c:
         t = {x["key"]: x for x in c.get("/api/targets").json()}
         assert t["b12_ug"]["periods"][0]["value"] == 6
 
@@ -121,7 +123,7 @@ def test_micro_targets_from_latest_weight(tmp_path):
     db.migrate(settings.db_path)
     with db.session(settings.db_path) as conn:
         conn.execute("INSERT INTO day_metrics (day, weight_kg) VALUES ('2026-11-01', 52)")
-    with TestClient(create_app(settings)) as c:
+    with TestClient(create_app(settings), base_url=LOCAL) as c:
         t = {x["key"]: x for x in c.get("/api/targets").json()}
         assert t["caffeine_mg"]["periods"][0]["value"] == round(5.7 * 52)
 

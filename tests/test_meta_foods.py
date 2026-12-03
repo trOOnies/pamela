@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 
 from pamela.app import _greeting, create_app
 
+LOCAL = "http://127.0.0.1:8000"  # TestClient's own host name isn't one Pamela answers to
+
 TODAY = dt.date.today().isoformat()
 YESTERDAY = (dt.date.today() - dt.timedelta(days=1)).isoformat()
 
@@ -123,13 +125,13 @@ def test_exit_page_says_goodbye_then_stops(settings):
     calls = []
     app = create_app(settings)
     app.state.request_exit = lambda: calls.append("exit")
-    with TestClient(app) as client:
+    with TestClient(app, base_url=LOCAL) as client:
         oats = food(client, "Oats", kcal=380)
         r = client.post("/api/entries", json={"day": TODAY, "meal": "Breakfast",
                                               "food_id": oats["id"], "quantity": 50})
         assert r.status_code == 201
         assert calls == []
-        r = client.get("/exit")
+        r = client.post("/exit")
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
         assert calls == ["exit"]
         page = r.text

@@ -133,6 +133,20 @@ being typed (a note, steps…), and asks first while a meal draft or a new cart 
 
 You can point them somewhere else with the `PAMELA_LOCAL_DIR` / `PAMELA_INFO_DIR` env vars.
 
+### Security
+
+Pamela has no login, so it only takes requests from you, on this computer:
+
+- It only answers to this computer's own names (`localhost`, `127.0.0.1`, `::1`) and the
+  address given with `--host`. That blocks DNS rebinding, where another website points its
+  own name at your computer to read your data. To open Pamela from another device (with
+  `--host 0.0.0.0`), list the names or addresses you'll use in `PAMELA_ALLOWED_HOSTS`
+  (comma-separated), e.g. `PAMELA_ALLOWED_HOSTS=192.168.1.20 pamela --host 0.0.0.0`.
+- Requests that other websites make your browser send (forms, images, scripts) are refused;
+  a plain link to Pamela still opens it. *Exit* is a POST, so no link can close Pamela.
+- Its pages only run Pamela's own scripts (a Content-Security-Policy) and can't be shown
+  inside another site's frame.
+
 ### `info/config.toml`
 
 Holds the meal names and a fallback body weight, used for calorie estimates until you log

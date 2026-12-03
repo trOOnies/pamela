@@ -25,6 +25,8 @@ OFF_FIELDS = (
 )
 USER_AGENT = f"pamela/{__version__} (personal food tracker)"
 TIMEOUT_S = 8
+# One product with the fields asked for is a few KB; read no more than this of an answer.
+MAX_ANSWER_BYTES = 1_000_000
 
 
 class LookupUnavailable(Exception):
@@ -58,7 +60,10 @@ def fetch_product(code: str) -> dict[str, Any] | None:
     )
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as res:
-            data = json.load(res)
+            raw = res.read(MAX_ANSWER_BYTES + 1)
+        if len(raw) > MAX_ANSWER_BYTES:
+            raise LookupUnavailable("Open Food Facts answered with far more than one product")
+        data = json.loads(raw)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None

@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 from pamela.app import create_app
 from pamela.config import Settings
 
+LOCAL = "http://127.0.0.1:8000"  # TestClient's own host name isn't one Pamela answers to
+
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
@@ -16,7 +18,7 @@ def settings(tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def client(settings: Settings):
-    with TestClient(create_app(settings)) as c:
+    with TestClient(create_app(settings), base_url=LOCAL) as c:
         yield c
 
 

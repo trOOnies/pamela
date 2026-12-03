@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 from pamela import seed
 from pamela.app import create_app
 
+LOCAL = "http://127.0.0.1:8000"  # TestClient's own host name isn't one Pamela answers to
+
 
 def test_seed_fills_an_empty_database(settings, monkeypatch, capsys):
     monkeypatch.setenv("PAMELA_LOCAL_DIR", str(settings.local_dir))
@@ -16,7 +18,7 @@ def test_seed_fills_an_empty_database(settings, monkeypatch, capsys):
     assert "Seeded" in capsys.readouterr().out
 
     # The app reads every seeded row through its own models.
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), base_url=LOCAL) as client:
         assert len(client.get("/api/foods").json()) == len(seed.FOODS)
         assert len(client.get("/api/saved-meals").json()) == len(seed.SAVED_MEALS)
         today = dt.date.today()

@@ -12,6 +12,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from .security import LOCAL_HOSTS, WILDCARD_BINDS
+
 if sys.version_info >= (3, 11):
     import tomllib
 else:  # pragma: no cover - exercised only on 3.10
@@ -19,6 +21,9 @@ else:  # pragma: no cover - exercised only on 3.10
 
 CONFIG_FILENAME = "config.toml"
 DB_FILENAME = "pamela.sqlite3"
+# Set by ``pamela.web`` to the address given with --host (inherited by the reloader's worker).
+HOST_ENV = "PAMELA_HOST"
+ALLOWED_HOSTS_ENV = "PAMELA_ALLOWED_HOSTS"
 
 
 @dataclass(frozen=True)
@@ -31,13 +36,23 @@ class Settings:
 
     local_dir: Path
     info_dir: Path
+    # Names this server answers to (the Host header): this machine's own names, plus the
+    # address given with --host and any in PAMELA_ALLOWED_HOSTS (comma-separated; "*"
+    # allows any, which turns off the DNS rebinding check).
+    allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
 
     @classmethod
     def from_env(cls) -> Settings:
         cwd = Path.cwd()
+        hosts = list(LOCAL_HOSTS)
+        bound = os.environ.get(HOST_ENV, "").strip()
+        if bound not in WILDCARD_BINDS:
+            hosts.append(bound)
+        hosts += [h.strip() for h in os.environ.get(ALLOWED_HOSTS_ENV, "").split(",") if h.strip()]
         return cls(
             local_dir=Path(os.environ.get("PAMELA_LOCAL_DIR", cwd / "local")),
             info_dir=Path(os.environ.get("PAMELA_INFO_DIR", cwd / "info")),
+            allowed_hosts=tuple(dict.fromkeys(hosts)),
         )
 
     @property

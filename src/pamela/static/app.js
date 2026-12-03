@@ -6360,7 +6360,12 @@ async function saveAndClose() {
   }
   // The farewell page stops the server once it has been sent.
   exiting = true; // the exit dialog already said what's discarded
-  location.replace("/exit");
+  // A POST: nothing but this button (no link, image or prefetch) can stop the server.
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = "/exit";
+  document.body.append(form);
+  form.submit();
 }
 
 // --- wiring ------------------------------------------------------------------

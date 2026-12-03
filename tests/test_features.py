@@ -8,6 +8,8 @@ import pytest
 
 from pamela import barcode
 
+LOCAL = "http://127.0.0.1:8000"  # TestClient's own host name isn't one Pamela answers to
+
 DAY = "2026-11-09"
 EAN = "7790070410139"  # valid check digit
 
@@ -409,7 +411,7 @@ def test_legacy_config_types_are_imported_on_start(tmp_path):
     settings.config_path.write_text(
         "[[activity_types]]\nname = 'Unicycling'\nmet = 5.5\ndistance = true\n"
     )
-    with TestClient(create_app(settings)) as c:
+    with TestClient(create_app(settings), base_url=LOCAL) as c:
         uni = [t for t in c.get("/api/activity-types").json() if t["name"] == "Unicycling"]
         assert uni[0]["category"] == "Custom" and uni[0]["distance"] is True
         assert "activity_types" not in c.get("/api/config").json()
@@ -537,7 +539,7 @@ def test_targets_imported_from_config_once(tmp_path):
     settings = Settings(local_dir=tmp_path / "local", info_dir=tmp_path / "info")
     settings.info_dir.mkdir()
     settings.config_path.write_text("[targets]\nkcal = 1999.6\nfat_g = 0\nsleep_h = 7.4\n")
-    with TestClient(create_app(settings)) as c:
+    with TestClient(create_app(settings), base_url=LOCAL) as c:
         t = {x["key"]: x for x in c.get("/api/targets").json()}
         assert t["kcal"]["periods"] == [{"start": None, "value": 2000}]  # rounded
         assert t["fat_g"]["periods"][0]["value"] == 1  # must be positive
@@ -546,7 +548,8 @@ def test_targets_imported_from_config_once(tmp_path):
         assert "targets" not in c.get("/api/config").json()
         c.put("/api/targets/kcal", json={"periods": [{"start": None, "value": 2500}]})
     settings.config_path.write_text("[targets]\nkcal = 1000\n")
-    with TestClient(create_app(settings)) as c:  # restart: the config is ignored now
+    # restart: the config is ignored now
+    with TestClient(create_app(settings), base_url=LOCAL) as c:
         kcal = next(x for x in c.get("/api/targets").json() if x["key"] == "kcal")
         assert kcal["periods"][0]["value"] == 2500
 

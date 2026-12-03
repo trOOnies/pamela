@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from pamela import db
 from pamela.app import create_app
 
+LOCAL = "http://127.0.0.1:8000"  # TestClient's own host name isn't one Pamela answers to
+
 
 def _types(client) -> dict[str, dict]:
     return {t["name"]: t for t in client.get("/api/activity-types").json()}
@@ -49,7 +51,7 @@ def test_shutdown_stops_after_responding(settings):
     calls = []
     app = create_app(settings)
     app.state.request_exit = lambda: calls.append("exit")
-    with TestClient(app) as client:
+    with TestClient(app, base_url=LOCAL) as client:
         assert client.put("/api/days/2026-11-09/metrics", json={"steps": 1234}).status_code == 200
         r = client.post("/api/shutdown")
         assert r.status_code == 202
