@@ -779,10 +779,27 @@
           estimates use the latest weight logged on or before each day.</p>
       </section>
 
+      <section class="card your-data" aria-labelledby="data-h">
+        <div class="card-head"><h2 id="data-h">💾 Your data</h2></div>
+        <p class="hint">Everything you've logged is in one file on this computer,
+          <code>local/pamela.sqlite3</code>. Download a copy to keep somewhere else, or take
+          your log to a spreadsheet.</p>
+        <div class="data-actions">
+          <a class="btn primary" href="/api/backup" download>Download a backup</a>
+          <a class="btn" href="/api/export/food-log.csv" download>Food log <small>(CSV)</small></a>
+          <a class="btn" href="/api/export/history.csv" download>Daily history <small>(CSV)</small></a>
+        </div>
+        <p class="hint">Pamela also keeps copies in <code>local/backups/</code>: one for each of the
+          last 14 days (written when it closes) and one right before anything is deleted in the
+          Danger Zone. To go back to one, close Pamela and put it in place of
+          <code>local/pamela.sqlite3</code>.</p>
+      </section>
+
       <section class="card danger-zone" aria-labelledby="danger-h">
         <div class="card-head"><h2 id="danger-h">⚠️ Danger Zone</h2></div>
-        <p class="hint">Delete tracked information for good: this can't be undone. Your settings (targets,
-          profile, weight references and exercise types) are never touched.</p>
+        <p class="hint">Delete tracked information for good: this can't be undone in the app. Your settings (targets,
+          profile, weight references and exercise types) are never touched. A copy of everything
+          as it was goes to <code>local/backups/</code> first.</p>
         <form id="wipe-form" class="wipe-form" autocomplete="off">
           <label class="wipe-all"><input type="checkbox" id="wipe-all"><span>Select all</span></label>
           <div class="wipe-list" id="wipe-list" role="group" aria-label="What to delete"></div>
@@ -939,7 +956,8 @@
           <h3 id="help-day-fix">✏️ Fixing the log</h3>
           <p>Click an amount to change it (<kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels).
             <b>+ add</b> logs straight into that meal, <b>☆ save</b> keeps its foods as a meal,
-            and <b>✕</b> deletes a row.</p>
+            and <b>✕</b> deletes a row. On a past day, <b>↻ today</b> logs a meal's foods again
+            today, at the same amounts (handy for the breakfast you have every day).</p>
           <p>✏️ <b>Editing.</b> The pencil on a row brings it back as you logged it: a food in the
             form above (food, amount, meal, 🍽️ eaten out), a quick add with its name and macros, and a
             logged meal in its draft (its foods and amounts, servings, homemade or eaten out, and
@@ -1320,7 +1338,11 @@
             activities, check-ins, day notes, meals, fridge sectors, groceries, reminders, food catalog), or <i>Select all</i>, and
             press <b>Delete</b>. To confirm, type <b>delete</b> (or <b>delete all</b> when everything is
             ticked). Deleting the food catalog keeps the values of days you logged, but empties
-            meals made of those foods. Settings are never deleted.</p>
+            meals made of those foods. Settings are never deleted. A copy of everything as it was
+            is kept in <code>local/backups/</code> first.</p>
+          <p>💾 <b>Your data</b>, in Global: <b>Download a backup</b> (the whole database, one
+            file), or the food log and the daily history as CSV files for a spreadsheet. Pamela
+            also keeps a copy for each of the last 14 days in <code>local/backups/</code>.</p>
         </section>
 
         <section class="card help-card" id="help-exit" aria-labelledby="help-exit-h">

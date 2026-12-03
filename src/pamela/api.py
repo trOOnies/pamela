@@ -3,13 +3,28 @@
 from __future__ import annotations
 
 import calendar
+import csv
 import datetime as dt
+import io
 import json
+import os
 import sqlite3
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
+from fastapi.responses import FileResponse
 
 from . import barcode, db
 from .config import AppConfig
@@ -45,6 +60,8 @@ from .schemas import (
     BodyReferencesIn,
     Cart,
     CartIn,
+    CopiedMeal,
+    CopyMealIn,
     Day,
     DayMetrics,
     DayMetricsIn,
@@ -1120,6 +1137,59 @@ def _insert_batch(conn: sqlite3.Connection, batch: EntryBatchIn, config: AppConf
         )
         for it in batch.items
     ]
+
+
+def _copy_of(e: dict, day: dt.date) -> EntryIn:
+    """A logged entry as it's logged again on ``day``: a catalog food by its current
+    values, a quick add (or a food deleted since) with the macros it had."""
+    if e["food_id"] is not None:
+        return EntryIn(day=day, meal=e["meal"], food_id=e["food_id"], quantity=e["quantity"],
+                       name=e["name"], eaten_out=bool(e["eaten_out"]))
+    return EntryIn(day=day, meal=e["meal"], name=e["name"], quantity=e["quantity"],
+                   eaten_out=bool(e["eaten_out"]), **{k: e[k] for k in MACRO_FIELDS})
+
+
+@router.post("/entries/copy", response_model=CopiedMeal, status_code=status.HTTP_201_CREATED)
+def copy_meal(body: CopyMealIn, conn: Conn, config: Config) -> dict:
+    """Log a meal of one day again on another (today by default): its foods at the same
+    amounts, eaten out or not as they were, and a meal logged from Meals as one group
+    again. What was eaten from a meal in stock is left out, since that batch was eaten;
+    the rest is taken from Groceries, as when logging it by hand."""
+    rows = conn.execute(
+        _ENTRY_SELECT + " WHERE e.day = ? AND e.meal = ? " + _DAY_ORDER,
+        (body.from_day.isoformat(), body.meal),
+    ).fetchall()
+    to_day = body.to_day.isoformat()
+    ids: list[int] = []
+    left_out: dict[str, None] = {}
+    logs: dict[int, tuple[int, int | None]] = {}  # old meal log -> (new one, its meal)
+    for e in rows:
+        if e["stocked_meal_id"] is not None or e["from_stocked_meal"]:
+            left_out[e["meal_log_name"] or e["name"]] = None
+            continue
+        old_log = e["meal_log_id"]
+        if old_log is not None and old_log not in logs:
+            ml = conn.execute(
+                "SELECT name, saved_meal_id FROM meal_logs WHERE id = ?", (old_log,)
+            ).fetchone()
+            new_log = conn.execute(
+                "INSERT INTO meal_logs (day, meal, saved_meal_id, name, position) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (to_day, body.meal, ml["saved_meal_id"], ml["name"],
+                 _next_food_position(conn, to_day, body.meal)),
+            ).lastrowid
+            logs[old_log] = (new_log, ml["saved_meal_id"])
+        entry_id = _insert_entry(conn, _copy_of(e, body.to_day), config)
+        if old_log is not None:
+            _link_to_log(conn, [entry_id], logs[old_log][1], logs[old_log][0])
+        ids.append(entry_id)
+    if not ids:
+        raise HTTPException(
+            UNPROCESSABLE,
+            "nothing to log again: that meal is empty"
+            + (", or was only eaten from meals in stock" if left_out else ""),
+        )
+    return {"entries": [_entry_row(conn, i) for i in ids], "left_out": list(left_out)}
 
 
 @router.put("/entries/{entry_id}", response_model=Entry)
@@ -2807,9 +2877,26 @@ _WIPE_TABLES = {
 }
 
 
+WIPE_COPIES_KEPT = 5
+
+
+def _copy_before_wipe(settings) -> None:
+    """A copy of everything as it was, in local/backups/ (the last few kept): the Danger
+    Zone can't be undone in the app, but this file can bring it back."""
+    folder = settings.backups_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    db.backup(settings.db_path, folder / f"before-delete-{stamp}.sqlite3")
+    for old in sorted(folder.glob("before-delete-*.sqlite3"))[:-WIPE_COPIES_KEPT]:
+        old.unlink()
+
+
 @router.post("/wipe", response_model=Deleted)
-def wipe(body: WipeIn, conn: Conn) -> dict:
-    """Delete whole kinds of tracked data, for good (the Danger Zone)."""
+def wipe(body: WipeIn, conn: Conn, request: Request) -> dict:
+    """Delete whole kinds of tracked data, for good (the Danger Zone). A copy of the
+    database as it was goes to local/backups/ first."""
+    # read from another connection: this one has changed nothing yet
+    _copy_before_wipe(request.app.state.settings)
     counts = {}
     for key in dict.fromkeys(body.what):  # once each, in the order given
         if key == "food_log":
@@ -2910,6 +2997,12 @@ def read_history(
         raise HTTPException(UNPROCESSABLE, "start must be <= end")
     if (end - start).days + 1 > MAX_HISTORY_DAYS:
         raise HTTPException(UNPROCESSABLE, f"range is limited to {MAX_HISTORY_DAYS} days")
+    return _history_days(conn, config, start, end)
+
+
+def _history_days(
+    conn: sqlite3.Connection, config: AppConfig, start: dt.date, end: dt.date
+) -> list[HistoryDay]:
     span = (start.isoformat(), end.isoformat())
     # SUM skips NULLs: a micro is the sum of the entries that have it (NULL if none
     # does), and how many entries lack it says how complete that sum is
@@ -2976,3 +3069,115 @@ def read_history(
             )
         )
     return out
+
+
+# --- your data: backup and exports ---------------------------------------------------
+
+
+@router.get("/backup", response_class=FileResponse, tags=["data"])
+def download_backup(request: Request, background: BackgroundTasks) -> FileResponse:
+    """The whole database as one SQLite file, a consistent copy taken right now. To go
+    back to it: close Pamela and put it in place of local/pamela.sqlite3."""
+    fd, name = tempfile.mkstemp(prefix="pamela-backup-", suffix=".sqlite3")
+    os.close(fd)
+    try:
+        db.backup(request.app.state.settings.db_path, Path(name))
+    except BaseException:
+        os.unlink(name)
+        raise
+    background.add_task(os.unlink, name)  # once it has been sent
+    return FileResponse(
+        name,
+        media_type="application/vnd.sqlite3",
+        filename=f"pamela-{dt.date.today().isoformat()}.sqlite3",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _cell(value):
+    """A CSV cell. Text that a spreadsheet would run as a formula (=, +, -, @ first)
+    gets a ' in front, so a food or a note can't run anything when the file is opened."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, float):
+        return round(value, 2)
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return "" if value is None else value
+
+
+def _csv(filename: str, header: list[str], rows) -> Response:
+    out = io.StringIO()
+    out.write("﻿")  # so spreadsheets read it as UTF-8 (accents in names)
+    writer = csv.writer(out)
+    writer.writerow(header)
+    writer.writerows([_cell(v) for v in row] for row in rows)
+    return Response(
+        out.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+_LOG_COLUMNS = ("day", "meal", "food", "brand", "quantity", "unit", *MACRO_FIELDS,
+                *MICRO_FIELDS, "eaten_out", "logged_in", "from_stock")
+_LOG_KEYS = tuple("name" if c == "food" else c for c in _LOG_COLUMNS)
+
+
+@router.get("/export/food-log.csv", tags=["data"])
+def export_food_log(conn: Conn, config: Config) -> Response:
+    """Every food logged, one row each: day by day, meal by meal, as in the Day tab."""
+    rows = conn.execute(
+        """SELECT e.day, e.meal, e.name, COALESCE(f.brand, '') AS brand, e.quantity, e.unit,
+                  e.kcal, e.protein_g, e.carbs_g, e.fat_g, e.fiber_g,
+                  e.b12_ug, e.vit_d_ug, e.caffeine_mg, e.eaten_out,
+                  COALESCE(ml.name, '') AS logged_in,
+                  COALESCE((SELECT SUM(quantity) FROM stock_uses WHERE entry_id = e.id), 0)
+                  AS from_stock
+           FROM food_entries e LEFT JOIN foods f ON f.id = e.food_id
+           LEFT JOIN meal_logs ml ON ml.id = e.meal_log_id
+           """
+        + _DAY_ORDER.replace("ORDER BY", "ORDER BY e.day,", 1)
+    ).fetchall()
+    order = {m: i for i, m in enumerate(config.meals.names)}
+    rows.sort(key=lambda r: (r["day"], order.get(r["meal"], len(order))))  # stable
+    return _csv(
+        f"pamela-food-log-{dt.date.today().isoformat()}.csv",
+        list(_LOG_COLUMNS),
+        ([r["eaten_out"] == 1 if k == "eaten_out" else r[k] for k in _LOG_KEYS] for r in rows),
+    )
+
+
+_HISTORY_COLUMNS = ("day", *MACRO_FIELDS, *MICRO_FIELDS, "foods_logged", "burned_kcal",
+                    "active_min", "steps", "steps_estimated", "sleep_h", "weight_kg",
+                    "body_fat_pct", "mood", "ailments", "note")
+
+
+@router.get("/export/history.csv", tags=["data"])
+def export_history(conn: Conn, config: Config) -> Response:
+    """One row per day, from the first day anything was logged to today: what History
+    shows, with each day's note."""
+    first = conn.execute(
+        """SELECT MIN(day) AS day FROM (
+             SELECT MIN(day) AS day FROM food_entries UNION ALL
+             SELECT MIN(day) FROM activities UNION ALL
+             SELECT MIN(day) FROM day_metrics UNION ALL
+             SELECT MIN(day) FROM day_notes)"""
+    ).fetchone()["day"]
+    today = dt.date.today()
+    days = _history_days(conn, config, dt.date.fromisoformat(first), today) if first else []
+    notes = {r["day"]: r["text"] for r in conn.execute("SELECT day, text FROM day_notes")}
+    rows = (
+        [
+            h.day.isoformat(),
+            *(getattr(h, k) for k in (*MACRO_FIELDS, *MICRO_FIELDS)),
+            h.entry_count, h.burned_kcal, h.active_min, h.steps, h.steps_estimated,
+            None if h.sleep_min is None else h.sleep_min / 60, h.weight_kg, h.body_fat_pct,
+            h.mood, "; ".join(h.ailments), notes.get(h.day.isoformat(), ""),
+        ]
+        for h in days
+    )
+    return _csv(f"pamela-history-{today.isoformat()}.csv", list(_HISTORY_COLUMNS), rows)

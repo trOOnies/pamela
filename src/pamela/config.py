@@ -60,6 +60,11 @@ class Settings:
         return self.local_dir / DB_FILENAME
 
     @property
+    def backups_dir(self) -> Path:
+        """Where a copy of the database is kept for each of the last days (on closing)."""
+        return self.local_dir / "backups"
+
+    @property
     def config_path(self) -> Path:
         return self.info_dir / CONFIG_FILENAME
 

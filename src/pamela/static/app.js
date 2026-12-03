@@ -1121,8 +1121,10 @@ function renderLog() {
     }
     const canAdd = state.config.meals.names.includes(meal);
     const canSave = rows.some((e) => e.food_id != null);
+    const canAgain = canAdd && state.day < todayISO() && rows.some(copiable);
     const btns =
       (canAdd ? `<button type="button" class="row-btn add-to" data-add-meal="${esc(meal)}">+ add</button>` : "") +
+      (canAgain ? `<button type="button" class="row-btn add-to" data-again-meal="${esc(meal)}" title="Log these foods again today, at the same amounts">↻ today</button>` : "") +
       (canSave ? `<button type="button" class="row-btn add-to" data-save-meal="${esc(meal)}" title="Keep these foods as a meal, in Catalog › Meals">☆ save</button>` : "");
     html += `<tr class="meal-head" data-bucket="${esc(meal)}"><td>${esc(mealLabel(meal))}</td><td class="n head-btns">${btns}</td>${
       rows.length ? macroCells(sub) : '<td colspan="5"></td>'
@@ -1273,6 +1275,33 @@ async function deleteMealLog(id) {
     state.foldedLogs.delete(id);
     toast(`Deleted “${name}”`);
     await Promise.all([loadDay(), loadSavedMeals()]); // what's left of their foods changed
+  } catch (err) {
+    showError(err);
+  }
+}
+
+/** Logged again by ↻ today: anything but what was eaten from a meal in stock (that
+ * batch was eaten). */
+const copiable = (e) => e.stocked_meal_id == null && !e.from_stocked_meal;
+
+/** ↻ today: a past day's meal logged again today, the same foods at the same amounts. */
+async function logAgainToday(meal) {
+  const rows = state.dayData.entries.filter((e) => e.meal === meal);
+  const n = rows.filter(copiable).length;
+  const leftOut = [...new Set(rows.filter((e) => !copiable(e)).map((e) => e.meal_log_name || e.name))];
+  const ok = await confirmDialog({
+    title: `↻ ${mealLabel(meal)} again, today?`,
+    body:
+      `<p>The ${plural(n, "food", "foods")} of ${esc(meal)} on <b>${esc(fmtDayWd(state.day))}</b> are logged to today's ${esc(meal)}, at the same amounts. What's in stock is taken from it, as when you log it yourself.</p>` +
+      (leftOut.length ? `<p>Left out, since it was eaten from a meal in stock: ${leftOut.map((x) => `<b>${esc(x)}</b>`).join(", ")}.</p>` : ""),
+    ok: "Log again",
+    danger: false,
+  });
+  if (!ok) return;
+  try {
+    const res = await api("POST", "/entries/copy", { from_day: state.day, meal });
+    toast(`Logged ${plural(res.entries.length, "food", "foods")} of ${meal} again, today`);
+    goDay(todayISO());
   } catch (err) {
     showError(err);
   }
@@ -6733,6 +6762,8 @@ function wire() {
     }
     const save = e.target.closest("[data-save-meal]");
     if (save) return saveMealAsSaved(save.dataset.saveMeal);
+    const again = e.target.closest("[data-again-meal]");
+    if (again) return logAgainToday(again.dataset.againMeal);
     const fold = e.target.closest("[data-fold-log]");
     if (fold) {
       const id = Number(fold.dataset.foldLog);

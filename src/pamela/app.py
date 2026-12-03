@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import logging
 import os
 import random
 import signal
+import sqlite3
 from contextlib import asynccontextmanager
 from importlib import resources
 from urllib.parse import quote
@@ -20,6 +22,7 @@ from .api import router
 from .config import ConfigError, ConfigStore, Settings, ensure_config_file
 
 STATIC_DIR = resources.files("pamela") / "static"
+logger = logging.getLogger("pamela")
 
 # Set by ``pamela.web`` when it runs under the auto-reloader: the reloader only
 # restarts its worker on file changes, so stopping must signal the reloader itself.
@@ -133,6 +136,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Every change is already committed; this only folds the WAL back into the
         # database file, so local/ holds one self-contained file after closing.
         db.checkpoint(settings.db_path)
+        # Then today's copy in local/backups/, the last few days kept.
+        try:
+            db.daily_backup(settings.db_path, settings.backups_dir, dt.date.today())
+        except (OSError, sqlite3.Error):
+            logger.exception("Pamela couldn't write today's backup")
 
     app = FastAPI(title="Pamela", version=__version__, lifespan=lifespan)
     app.state.settings = settings

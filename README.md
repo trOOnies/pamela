@@ -33,7 +33,9 @@ being typed (a note, steps…), and asks first while a meal draft or a new cart 
 ## Features
 
 - **Day**: log food from your catalog (type to search, `↑`/`↓`, `Enter`, type the amount, `Enter`)
-  or use *Quick add* to enter the macros directly. Click an amount to edit it, or the pencil to change a logged food or meal as it was logged (nothing changes until *Update*). Log activities;
+  or use *Quick add* to enter the macros directly. Click an amount to edit it, or the pencil to change a logged food or meal as it was logged (nothing changes until *Update*).
+  On a past day, *↻ today* on a meal logs its foods again today at the same amounts (what was
+  eaten from a meal in stock is left out). Log activities;
   if you leave kcal empty, it's estimated from the activity's MET value and your body weight.
   The summary shows kcal and macros against your targets, plus burned and net kcal.
   Burned kcal and active time include the day's steps (as easy walking, ~100 steps a minute
@@ -110,7 +112,7 @@ being typed (a note, steps…), and asks first while a meal draft or a new cart 
   foods that have a value), averages, and a per-day table with mood, ailments and notes (click a day
   to open it). Each chart has its own color.
 - **Settings** menu (*Targets* tab, with exercise types and reminders too, and *Global*, with
-  the profile, weight references and the Danger Zone): your profile (gender, default *Prefer not to say*, height in cm, used
+  the profile, weight references, *Your data* and the Danger Zone): your profile (gender, default *Prefer not to say*, height in cm, used
   for BMI, and an optional date of birth, for your age), daily targets (kcal, macros, steps, sleep, vitamin B12, vitamin D and a caffeine limit; the
   last three start at 4 µg, 15 µg and 400 mg, or 5.7 mg per kg under 70 kg), each either one value for all
   history or custom periods ("from this date on"), so past days keep the target they had.
@@ -127,11 +129,19 @@ being typed (a note, steps…), and asks first while a meal draft or a new cart 
 
 | Folder   | What it holds | In git? |
 |----------|---------------|---------|
-| `local/` | `pamela.sqlite3`, the database (created on first run) | no |
+| `local/` | `pamela.sqlite3`, the database (created on first run), and `backups/` | no |
 | `info/`  | `config.toml`, settings you edit by hand (created from a template on first run) | no |
 | `src/pamela/` | the app: `api.py` (routes), `db.py` (schema + migrations), `config.py`, `static/` (frontend) | yes |
 
 You can point them somewhere else with the `PAMELA_LOCAL_DIR` / `PAMELA_INFO_DIR` env vars.
+
+### Backups and exports
+
+*Settings › Global › Your data* downloads a backup (the whole database, one file) and the food
+log or the daily history as CSV files. Pamela also keeps copies in `local/backups/`: one per day
+for the last 14 days (`pamela-YYYY-MM-DD.sqlite3`, written when it closes) and one right before
+the Danger Zone deletes anything (`before-delete-…`, the last 5). To go back to a copy, close
+Pamela and put it in place of `local/pamela.sqlite3`.
 
 ### Security
 

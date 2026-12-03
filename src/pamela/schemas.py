@@ -620,6 +620,22 @@ class EntryBatchIn(_In):
     eaten_out: bool = Field(False, description="Eaten out: never taken from Groceries")
 
 
+class CopyMealIn(_In):
+    """A meal of one day logged again on another: the same foods at the same amounts."""
+
+    from_day: dt.date
+    meal: str = Field(min_length=1)
+    to_day: dt.date = Field(default_factory=dt.date.today, description="Default: today")
+
+
+class CopiedMeal(BaseModel):
+    entries: list[Entry]
+    left_out: list[str] = Field(
+        default_factory=list,
+        description="Meals in stock eaten then, not logged again (that batch was eaten)",
+    )
+
+
 # --- stocked meals ------------------------------------------------------------
 
 

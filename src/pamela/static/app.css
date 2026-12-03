@@ -864,6 +864,11 @@ kbd {
 .wipe-dialog .field input { width: 100%; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
+/* Global › Your data: download links that look like buttons */
+.data-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.data-actions .btn { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: none; }
+.data-actions .btn.primary { color: var(--accent-text); }
+
 /* --- top bar at half screen: keep every control on one line ----------------- */
 .tabs a { white-space: nowrap; }
 @media (max-width: 1279px) {

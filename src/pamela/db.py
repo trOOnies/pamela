@@ -6,6 +6,7 @@ records how many have run. Never edit an existing migration - append a new one.
 
 from __future__ import annotations
 
+import datetime as dt
 import sqlite3
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
@@ -807,6 +808,38 @@ def checkpoint(path: Path) -> None:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     finally:
         conn.close()
+
+
+def backup(path: Path, dest: Path) -> None:
+    """A copy of the database at ``path`` in ``dest``, one self-contained file. SQLite's
+    backup API takes a consistent copy even while the app is writing."""
+    src = connect(path)
+    try:
+        dst = sqlite3.connect(dest)
+        try:
+            src.backup(dst)
+            dst.execute("PRAGMA journal_mode = DELETE")  # no -wal file next to the copy
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+
+BACKUPS_KEPT = 14
+
+
+def daily_backup(path: Path, folder: Path, day: dt.date, keep: int = BACKUPS_KEPT) -> Path:
+    """Today's copy of the database in ``folder`` (``pamela-YYYY-MM-DD.sqlite3``, replaced
+    by a later one of the same day), keeping the ``keep`` latest days. Written next to its
+    final name first, so a copy cut short never replaces a good one."""
+    folder.mkdir(parents=True, exist_ok=True)
+    final = folder / f"pamela-{day.isoformat()}.sqlite3"
+    partial = final.with_suffix(".partial")
+    backup(path, partial)
+    partial.replace(final)
+    for old in sorted(folder.glob("pamela-????-??-??.sqlite3"))[:-keep]:
+        old.unlink()
+    return final
 
 
 def _dict_row(cursor: sqlite3.Cursor, row: tuple) -> dict:
