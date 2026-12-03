@@ -775,6 +775,11 @@ MIGRATIONS: list[str] = [
     CREATE INDEX entry_places_stocked_item ON entry_places (stocked_item_id);
     CREATE INDEX entry_places_food ON entry_places (food_id);
     """,
+    # Everything that looks up a food's log entries (how often it was logged, editing or
+    # deleting a food, where it's used) read the whole log without this.
+    """
+    CREATE INDEX food_entries_food ON food_entries (food_id, day);
+    """,
 ]
 
 # Shown for an exercise type without an emoji of its own.
@@ -936,9 +941,17 @@ def set_micro_targets(conn: sqlite3.Connection, weight_kg: float) -> bool:
 
 @contextmanager
 def session(path: Path) -> Iterator[sqlite3.Connection]:
-    """A connection that commits on success and rolls back on error."""
+    """A connection in one transaction, committed on success and rolled back on error.
+
+    The transaction starts right away and holds the write lock (BEGIN IMMEDIATE), so
+    sessions run one after another: what one reads (the stock left, say) can't change
+    before it writes, and two requests at once can't both take the same stock. Readers
+    outside a session aren't blocked (WAL). Keep sessions short: a slow one makes the
+    others wait (up to the busy timeout)."""
     conn = connect(path)
+    conn.isolation_level = None  # transactions by hand, not opened before each write
     try:
+        conn.execute("BEGIN IMMEDIATE")
         yield conn
         conn.commit()
     except BaseException:

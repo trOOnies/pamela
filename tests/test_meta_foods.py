@@ -71,7 +71,8 @@ def test_a_food_is_in_its_meta_foods_group(client):
     assert put(client, m, food_group="prepared").status_code == 200
     assert client.get(f"/api/foods/{dia['id']}").json()["food_group"] == "prepared"
     # unlinked, it keeps the group and can change it again
-    unlinked = put(client, client.get(f"/api/foods/{dia['id']}").json(), meta_id=None, food_group="sweets")
+    current = client.get(f"/api/foods/{dia['id']}").json()
+    unlinked = put(client, current, meta_id=None, food_group="sweets")
     assert unlinked.json()["food_group"] == "sweets"
 
 

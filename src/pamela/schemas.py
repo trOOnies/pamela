@@ -334,7 +334,9 @@ class Food(Macros, DietTags):
     abv_pct: float | None = None
     b12_ug: float | None = Field(None, description="Vitamin B12 (µg) per basis_qty; null = unknown")
     vit_d_ug: float | None = Field(None, description="Vitamin D (µg) per basis_qty; null = unknown")
-    caffeine_mg: float | None = Field(None, description="Caffeine (mg) per basis_qty; null = unknown")
+    caffeine_mg: float | None = Field(
+        None, description="Caffeine (mg) per basis_qty; null = unknown"
+    )
     is_meta: bool = False
     meta_id: int | None = None
     meta_name: str | None = Field(None, description="The name of its meta food")
@@ -1169,7 +1171,10 @@ class Profile(BaseModel):
 WIPE_TARGETS = {
     "food_log": ("Food log", "Every food entry logged on any day"),
     "activities": ("Activities", "Every activity logged on any day"),
-    "checkins": ("Check-ins", "Steps, sleep, mood, feelings, ailments, weight and body fat of every day"),
+    "checkins": (
+        "Check-ins",
+        "Steps, sleep, mood, feelings, ailments, weight and body fat of every day",
+    ),
     "notes": ("Day notes", "The note of every day"),
     "saved_meals": ("Meals", "All your meals in the Meals tab, recipes included"),
     "fridge": ("Fridge sectors", "Every sector in Fridge. Foods and groceries stay"),

@@ -472,7 +472,9 @@ def _with_meta_group(conn: sqlite3.Connection, data: dict) -> dict:
     """A food that is one of a meta food is in the meta food's group: it changes only
     with the meta food's."""
     if data.get("meta_id") is not None:
-        meta = conn.execute("SELECT food_group FROM foods WHERE id = ?", (data["meta_id"],)).fetchone()
+        meta = conn.execute(
+            "SELECT food_group FROM foods WHERE id = ?", (data["meta_id"],)
+        ).fetchone()
         data["food_group"] = meta["food_group"]
     return data
 
@@ -489,7 +491,7 @@ def create_food(food: FoodIn, conn: Conn) -> dict:
 
 
 @router.get("/barcode/{code}", response_model=BarcodeLookup)
-def lookup_barcode(code: str, conn: Conn, online: bool = True) -> dict:
+def lookup_barcode(code: str, request: Request, online: bool = True) -> dict:
     """Find a product by barcode: first in the catalog, then on Open Food Facts.
 
     An Open Food Facts hit comes back as a ``draft`` to review; nothing is saved."""
@@ -497,7 +499,10 @@ def lookup_barcode(code: str, conn: Conn, online: bool = True) -> dict:
         ean = barcode.normalize_ean(code)
     except ValueError as e:
         raise HTTPException(UNPROCESSABLE, str(e)) from e
-    row = conn.execute(_FOOD_SELECT + " WHERE f.ean = ?", (ean,)).fetchone()
+    # A session of its own, closed before going online: a session holds the write lock,
+    # and Open Food Facts can take seconds to answer.
+    with db.session(request.app.state.settings.db_path) as conn:
+        row = conn.execute(_FOOD_SELECT + " WHERE f.ean = ?", (ean,)).fetchone()
     if row:
         return {"ean": ean, "source": "catalog", "food": row}
     if not online:

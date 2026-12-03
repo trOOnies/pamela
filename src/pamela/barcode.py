@@ -96,8 +96,8 @@ def product_to_draft(code: str, product: dict[str, Any]) -> dict[str, Any]:
 
     The values are per serving when the product has them (as on the label, where
     they're easiest to check), else per 100 g/ml; the form converts them to per
-    100 g/ml when the food is saved. Diet tags are only set when the product says so (labels or ingredient
-    analysis) and its allergens don't contradict it; the user reviews the
+    100 g/ml when the food is saved. Diet tags are only set when the product says so
+    (labels or ingredient analysis) and its allergens don't contradict it; the user reviews the
     result before saving it."""
     n = product.get("nutriments") or {}
     # alcohol_100g is the alcohol content in % vol; under 0.5 % counts as alcohol-free

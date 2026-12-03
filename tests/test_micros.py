@@ -23,7 +23,8 @@ def test_protein_per_100kcal(client, oats):
     body = {k: oats[k] for k in ("name", "brand", "basis_qty", "unit", "protein_g")}
     # unknown or no kcal: no ratio
     assert client.put(f"/api/foods/{oats['id']}", json=body).json()["protein_per_100kcal"] is None
-    assert client.put(f"/api/foods/{oats['id']}", json=body | {"kcal": 0}).json()["protein_per_100kcal"] is None
+    r = client.put(f"/api/foods/{oats['id']}", json=body | {"kcal": 0})
+    assert r.json()["protein_per_100kcal"] is None
 
 
 def test_barcode_draft_micros():
