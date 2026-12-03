@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import time
 
 import pytest
 
@@ -334,3 +335,29 @@ def test_activity_conditions_optional_and_ordered_by_time(client):
 def test_activity_conditions_validation(client, bad):
     body = {"day": DAY, "type": "Running", "duration_min": 30, "kcal": 300} | bad
     assert client.post("/api/activities", json=body).status_code == 422
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
+def test_recent_use_window_is_local_days(client, oats, monkeypatch):
+    """"Used in the last 90 days" counts local days, like the rest of the app, not UTC
+    ones: the two differ by a day for part of every day, depending on the time zone."""
+    # a zone whose date differs from UTC's right now (UTC+14 from 10:00 UTC, else UTC-12)
+    utc_hour = dt.datetime.now(dt.timezone.utc).hour
+    monkeypatch.setenv("TZ", "Etc/GMT-14" if utc_hour >= 10 else "Etc/GMT+12")
+    time.tzset()
+    try:
+        today = dt.date.today()
+        assert today != dt.datetime.now(dt.timezone.utc).date()
+        rice = client.post("/api/foods", json={"name": "White rice", "kcal": 130}).json()
+        for food, days_ago in ((rice, 90), (oats, 91)):
+            day = (today - dt.timedelta(days=days_ago)).isoformat()
+            r = client.post(
+                "/api/entries",
+                json={"day": day, "meal": "Lunch", "food_id": food["id"], "quantity": 100},
+            )
+            assert r.status_code == 201, r.text
+        uses = {f["name"]: f["uses"] for f in client.get("/api/foods").json()}
+        assert uses == {"White rice": 1, "Rolled oats": 0}
+    finally:
+        monkeypatch.undo()
+        time.tzset()

@@ -27,7 +27,8 @@ Or without `make`: `pamela --reload` (options: `--host`, `--port`).
 
 To close Pamela, press **Exit** (top right) in the app: it waits for pending saves,
 folds the SQLite WAL back into `local/pamela.sqlite3` and stops the server, reloader
-included. Ctrl+C in the terminal still works too.
+included. Ctrl+C in the terminal still works too. Closing the browser tab saves what's still
+being typed (a note, steps…), and asks first while a meal draft or a new cart isn't saved yet.
 
 ## Features
 
@@ -56,7 +57,8 @@ included. Ctrl+C in the terminal still works too.
   Activity types are grouped by category, recently used first.
   The top bar shows the weekday and the date (always `YYYY-MM-DD`); *Today* is highlighted
   and disabled on today, and future days can't be opened or logged (the API refuses them too).
-  Keys `[` / `]` move to the previous or next day.
+  Keys `[` / `]` move to the previous or next day. Left open past midnight, the Day tab moves
+  on to the new day by itself (a day opened by its date stays where it is).
 - **Foods**: catalog of foods with macros per *N* units (e.g. per 100 g, per 1 slice),
   optional serving and package sizes, and diet tags (vegetarian, vegan, kosher, lactose-free,
   peanut-free, TACC-free). Type or scan a barcode (EAN) and press *Look up*: it's searched in

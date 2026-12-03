@@ -336,7 +336,7 @@ _FOOD_SELECT = f"""
     LEFT JOIN foods m ON m.id = f.meta_id
     LEFT JOIN (
         SELECT food_id, COUNT(*) AS uses FROM food_entries
-        WHERE food_id IS NOT NULL AND day >= date('now', '-90 days')
+        WHERE food_id IS NOT NULL AND day >= date('now', 'localtime', '-90 days')
         GROUP BY food_id
     ) u ON u.food_id = f.id
     LEFT JOIN (
@@ -2281,7 +2281,7 @@ _TYPE_SELECT = """
     FROM activity_types t
     LEFT JOIN (
         SELECT lower(type) AS k, COUNT(*) AS uses FROM activities
-        WHERE day >= date('now', '-90 days') GROUP BY lower(type)
+        WHERE day >= date('now', 'localtime', '-90 days') GROUP BY lower(type)
     ) u ON u.k = lower(t.name)
 """
 _TYPE_ORDER = """

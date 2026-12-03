@@ -211,6 +211,11 @@ function isBarcode(q) {
 
 // Requests still on their way; "Save & close" waits for them before stopping the server.
 const inFlight = new Set();
+// Set while the page is going away (pagehide): saves started then are sent with
+// keepalive, so the browser finishes them instead of dropping them with the page.
+let unloading = false;
+// Set by "Save & close": leaving for the farewell page needs no "unsaved changes" prompt.
+let exiting = false;
 
 function api(method, path, body) {
   const p = request(method, path, body);
@@ -221,7 +226,7 @@ function api(method, path, body) {
 }
 
 async function request(method, path, body) {
-  const opts = { method, headers: {} };
+  const opts = { method, headers: {}, keepalive: unloading };
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
@@ -451,6 +456,14 @@ function render() {
  * lets go of the focus, so the menu closes once the pointer leaves it. */
 function wireNavMenus() {
   for (const menu of $$(".nav-menu")) menu.addEventListener("click", (e) => e.target.closest("a")?.blur());
+}
+
+/** The Day tab without a date in its URL (#/) shows today: once midnight has passed
+ * (the page left open overnight), it moves on to the new day instead of logging to the
+ * old one. A day opened by its date (#/day/…) stays where it is. */
+function followToday() {
+  if (state.view !== "day" || location.hash.replace(/^#\/?/, "") !== "") return;
+  if (state.day !== todayISO()) route();
 }
 
 function goDay(iso) {
@@ -1486,6 +1499,7 @@ function addToMetric(which) {
 
 /** Leaving the field saves what's typed as the new total, unless focus went to its "+". */
 function commitUnlessAdding(which, commit) {
+  if (unloading) return commit(); // the page is going: a timeout would never run
   setTimeout(() => {
     if (document.activeElement?.dataset?.add !== which) commit();
   });
@@ -6309,9 +6323,19 @@ function confirmDialog({ title, body, ok = "Delete", danger = true }) {
 
 // --- exit ("Save & close") ------------------------------------------------------
 
-function openExitDialog() {
+/** What's only in this page and would be lost with it: a meal draft not logged yet, and
+ * a new cart with items in it (a cart being edited is in the database already). */
+function unsavedWork() {
   const notes = [];
   if (state.draft) notes.push(`The meal draft “${state.draft.name}” isn't logged yet and will be discarded.`);
+  if (!state.editingCartId && (state.trip.length || state.tripExtras.length)) {
+    notes.push(`The new cart (${cartCounts(state.trip.length, state.tripExtras.length)}) isn't added yet and will be discarded.`);
+  }
+  return notes;
+}
+
+function openExitDialog() {
+  const notes = unsavedWork();
   $("#exit-warn").textContent = notes.join(" ");
   $("#exit-warn").hidden = !notes.length;
   $("#exit-dialog").showModal();
@@ -6335,6 +6359,7 @@ async function saveAndClose() {
     return showError(err.status ? err : new Error("Couldn't reach Pamela's server. Is it still running?"));
   }
   // The farewell page stops the server once it has been sent.
+  exiting = true; // the exit dialog already said what's discarded
   location.replace("/exit");
 }
 
@@ -6557,7 +6582,28 @@ function wire() {
   // notes
   $("#notes-input").addEventListener("input", noteTyped);
   $("#notes-input").addEventListener("change", flushNote);
-  window.addEventListener("pagehide", flushNote);
+  window.addEventListener("pagehide", () => {
+    unloading = true;
+    // A field still being typed in (steps, weight, an amount…) saves on "change" or on
+    // "blur". Blurring fires both in Chromium, but Firefox skips "change" while the page
+    // goes, so it's sent by hand there (the handlers skip a value that didn't change).
+    const field = document.activeElement?.closest?.("input, textarea, select");
+    if (field) {
+      let changed = false;
+      const seen = () => (changed = true);
+      field.addEventListener("change", seen);
+      field.blur();
+      field.removeEventListener("change", seen);
+      if (!changed) field.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    flushNote(); // the note saves on its own
+  });
+  // back from the back/forward cache: the page lives on
+  window.addEventListener("pageshow", () => (unloading = false));
+  // a meal draft or a new cart that isn't saved yet: ask before the page goes
+  window.addEventListener("beforeunload", (e) => {
+    if (!exiting && unsavedWork().length) e.preventDefault();
+  });
 
   // sorting the log and the activities by hand
   sortable({ root: $("#log-body"), sel: state.logSel, layout: logLayout, save: saveLogOrder });
@@ -7009,8 +7055,14 @@ function wire() {
     ro.observe($(id));
   }
 
+  // Past midnight, the Day tab moves on to the new day: checked when the page is back in
+  // view, and every minute while it's open.
+  document.addEventListener("visibilitychange", () => document.hidden || followToday());
+  setInterval(followToday, 60_000);
+
   // Pick up hand edits to info/config.toml when coming back to the tab.
   window.addEventListener("focus", async () => {
+    followToday();
     const before = JSON.stringify(state.config);
     await loadConfig().catch(() => {});
     if (JSON.stringify(state.config) !== before) {
