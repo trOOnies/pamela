@@ -204,6 +204,12 @@ function debounce(fn, ms) {
     t = setTimeout(() => fn(...args), ms);
   };
 }
+/** Enter, unless it's confirming text being composed with an input method (accents
+ * on some keyboards, Chinese, Japanese…): that Enter belongs to the composition.
+ * keyCode 229 catches Safari, which ends the composition before the keydown. */
+function isEnter(e) {
+  return e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
+}
 /** Looks like an EAN-8, UPC-A, EAN-13 or GTIN-14 barcode. */
 function isBarcode(q) {
   return /^(\d{8}|\d{12,14})$/.test(q.replace(/[\s-]/g, ""));
@@ -259,11 +265,36 @@ function toast(msg, isError = false) {
     return;
   }
   const el = $("#toast");
-  el.textContent = msg;
+  $("#toast-msg").textContent = msg;
   el.classList.toggle("error", isError);
-  el.classList.add("show");
+  if (!el.matches(":popover-open")) el.showPopover();
+  announce(msg, isError);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), isError ? 5000 : 1800);
+  // a note goes by itself; an error stays until its ✕ (or the next message)
+  if (!isError) toastTimer = setTimeout(hideToast, 1800);
+}
+function hideToast() {
+  const el = $("#toast");
+  if (el.contains(document.activeElement)) return (toastTimer = setTimeout(hideToast, 1000));
+  if (el.matches(":popover-open")) el.hidePopover();
+}
+/** Reads a message out to screen readers. */
+function announce(msg, urgent = false) {
+  if (document.ariaNotify) return document.ariaNotify(msg, { priority: urgent ? "high" : "normal" });
+  const region = $(urgent ? "#announce-error" : "#announce");
+  region.textContent = ""; // the same message twice is still read twice
+  setTimeout(() => (region.textContent = msg), 50);
+}
+/** Dismissing an error with its ✕ puts the focus back where it was before. */
+function wireToast() {
+  const el = $("#toast");
+  let before = null;
+  el.addEventListener("focusin", (e) => {
+    if (!el.contains(e.relatedTarget)) before = e.relatedTarget;
+  });
+  $(".toast-close", el).addEventListener("click", () => {
+    setTimeout(() => before?.isConnected && before.focus());
+  });
 }
 function showError(err) {
   console.error(err);
@@ -452,10 +483,58 @@ function render() {
   }
 }
 
-/** The Stock and Settings menus open on hover (or keyboard focus), in CSS. Picking a tab
- * lets go of the focus, so the menu closes once the pointer leaves it. */
+/** The Catalog, Food and Settings menus: each button opens its menu (a popover) when
+ * pressed, which Esc, a click elsewhere, picking a tab or tabbing away closes. With a
+ * mouse, resting the pointer on one also shows its menu, until the pointer leaves;
+ * clicking the button then keeps it open. */
 function wireNavMenus() {
-  for (const menu of $$(".nav-menu")) menu.addEventListener("click", (e) => e.target.closest("a")?.blur());
+  const hover = matchMedia("(hover: hover)");
+  const anchored = CSS.supports("position-area", "block-end");
+  for (const group of $$("[data-nav-group]")) {
+    const btn = $(".nav-trigger", group);
+    const menu = $(".nav-menu", group);
+    // an explicit anchor: a menu opened on hover has no button that opened it
+    btn.style.anchorName = `--nav-${group.dataset.navGroup}`;
+    menu.style.positionAnchor = btn.style.anchorName;
+    let preview = false; // shown by the pointer resting on the button, not pressed
+    menu.addEventListener("toggle", (e) => {
+      const open = e.newState === "open";
+      btn.setAttribute("aria-expanded", String(open));
+      if (!open) preview = false;
+      if (open && !anchored) placeUnder(menu, btn);
+    });
+    group.addEventListener("pointerenter", (e) => {
+      if (!hover.matches || e.pointerType === "touch" || menu.matches(":popover-open")) return;
+      menu.showPopover();
+      preview = true;
+    });
+    group.addEventListener("pointerleave", () => {
+      if (preview) menu.hidePopover();
+    });
+    btn.addEventListener("click", (e) => {
+      if (!preview) return; // the button's popovertarget opens or closes it
+      preview = false;
+      e.preventDefault(); // shown on hover already: the click keeps it open
+    });
+    // tabbing (or clicking) somewhere else closes it
+    group.addEventListener("focusout", (e) => {
+      if (e.relatedTarget && !group.contains(e.relatedTarget) && menu.matches(":popover-open")) menu.hidePopover();
+    });
+    menu.addEventListener("click", (e) => {
+      if (e.target.closest("a")) menu.hidePopover();
+    });
+  }
+}
+
+/** Without CSS anchor positioning: a menu under its button (above, if there's no room
+ * below), kept inside the window. */
+function placeUnder(menu, btn) {
+  const b = btn.getBoundingClientRect();
+  const m = menu.getBoundingClientRect();
+  const top = b.bottom + 4 + m.height > innerHeight ? Math.max(0, b.top - 4 - m.height) : b.bottom + 4;
+  const left = Math.min(Math.max(0, b.left), innerWidth - m.width);
+  menu.style.top = `${top}px`;
+  menu.style.left = `${left}px`;
 }
 
 /** The Day tab without a date in its URL (#/) shows today: once midnight has passed
@@ -599,7 +678,7 @@ function foodCombo({ input, list, onPick, onCreate, createLabel, onInput, canSub
       e.preventDefault();
       c.active = (c.active - 1 + n) % n;
       render();
-    } else if (e.key === "Enter") {
+    } else if (isEnter(e)) {
       if (c.pending && input.value.trim()) {
         e.preventDefault();
         c.pickOnArrive = true;
@@ -751,7 +830,7 @@ function itemsTable({ tbody, tfoot, getItems, fiber, empty, onChange, qtyExtra }
     $(`[data-pick-i="${i}"]`, tbody)?.focus();
   });
   tbody.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.closest("[data-qty-i]")) e.preventDefault();
+    if (isEnter(e) && e.target.closest("[data-qty-i]")) e.preventDefault();
   });
   tbody.addEventListener("click", (e) => {
     const del = e.target.closest("[data-del-i]");
@@ -1199,25 +1278,45 @@ async function deleteMealLog(id) {
   }
 }
 
-async function saveMealAsSaved(meal) {
+let savingMeal = null; // a meal of the Day log being saved as a meal: { meal, rows }
+
+/** ☆ save: asks for the new meal's name (its meal's name to start with) in a dialog. */
+function saveMealAsSaved(meal) {
   const rows = state.dayData.entries.filter((e) => e.meal === meal && e.food_id != null);
   const skipped = state.dayData.entries.filter((e) => e.meal === meal && e.food_id == null).length;
-  const note = skipped ? ` (${skipped} quick-add ${skipped === 1 ? "entry is" : "entries are"} left out)` : "";
-  const name = prompt(`Name for a meal with these ${rows.length} foods${note}:`, meal);
-  if (!name || !name.trim()) return;
+  savingMeal = { meal, rows };
+  $("#save-meal-what").textContent =
+    `A meal with the ${plural(rows.length, "food", "foods")} of ${meal}, at the amounts logged` +
+    (skipped ? `; ${plural(skipped, "quick-add entry is", "quick-add entries are")} left out.` : ".");
+  const input = $("#save-meal-form").elements.name;
+  input.value = meal;
+  $("#save-meal-dialog").showModal();
+  input.select();
+}
+
+async function submitSaveMeal(e) {
+  e.preventDefault();
+  const input = e.target.elements.name;
+  const name = input.value.trim();
+  if (!name) {
+    input.focus();
+    return toast("Give the meal a name", true);
+  }
+  const { meal, rows } = savingMeal;
   try {
     await api("POST", "/saved-meals", {
-      name: name.trim(),
+      name,
       default_meals: [meal],
       items: rows.map((e) => ({ food_id: e.food_id, quantity: e.quantity })),
       // eaten out like these foods were; logged either way, it can be both
       place: rows.every((e) => e.eaten_out) ? "out" : rows.some((e) => e.eaten_out) ? "both" : "home",
     });
-    await loadSavedMeals();
-    toast(`Saved “${name.trim()}”`);
   } catch (err) {
-    showError(err);
+    return showError(err); // shown in the dialog, which stays open
   }
+  $("#save-meal-dialog").close();
+  await loadSavedMeals().catch(showError);
+  toast(`Saved “${name}”`);
 }
 
 /** A logged activity's type, if it still exists (matched by name, as the server does). */
@@ -1907,7 +2006,7 @@ function startQtyEdit(td) {
     loadDay();
   };
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") finish(true);
+    if (isEnter(e)) finish(true);
     if (e.key === "Escape") finish(false);
   });
   input.addEventListener("blur", () => finish(true));
@@ -5574,7 +5673,7 @@ function wireTargets() {
     }
   });
   body.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.closest("input[data-tval]")) saveTarget();
+    if (isEnter(e) && e.target.closest("input[data-tval]")) saveTarget();
     if (e.key === "Escape" && state.targetEdit) {
       state.targetEdit = null;
       renderTargets();
@@ -5757,7 +5856,7 @@ function renderWeight() {
   $(".weight-card").style.setProperty("--series", unit === "fat" ? "var(--c-bodyfat)" : "var(--c-weight)");
   if (unit === "fat") {
     lineChart($("#chart-weight"), days, "body_fat_pct", "%", 1);
-    $("#body-refs").innerHTML = ""; // the references are about weight
+    $("#body-refs").replaceChildren(); // the references are about weight
     return;
   }
   if (unit === "bmi") {
@@ -6391,6 +6490,7 @@ function wire() {
   $("#confirm-ok").addEventListener("click", () => $("#confirm-dialog").close("ok"));
   wireHelpIndex();
   wireNavMenus();
+  wireToast();
 
   // top bar
   $("#prev-day").addEventListener("click", () => goDay(addDays(state.day, -1)));
@@ -6523,6 +6623,8 @@ function wire() {
   $("#draft-commit").addEventListener("click", commitDraft);
   $("#draft-keep").addEventListener("click", openKeep);
   $("#keep-form").addEventListener("submit", submitKeep);
+  $("#save-meal-form").addEventListener("submit", submitSaveMeal);
+  $("#save-meal-dialog").addEventListener("close", () => (savingMeal = null));
   $("#keep-dialog").addEventListener("close", () => (keeping = null));
 
   // eating a meal in stock
@@ -6538,7 +6640,7 @@ function wire() {
     renderEatAmounts();
   });
   $("#eat-servings").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
+    if (isEnter(e)) {
       e.preventDefault();
       commitEat();
     }
@@ -6565,7 +6667,7 @@ function wire() {
     commitBody(e.target, "body_fat_pct", 0, 99.9, "Body fat: type a percentage, like 18.5")
   );
   for (const id of ["#steps-input", "#sleep-input", "#weight-input", "#bodyfat-input"]) {
-    $(id).addEventListener("keydown", (e) => e.key === "Enter" && e.target.blur());
+    $(id).addEventListener("keydown", (e) => isEnter(e) && e.target.blur());
   }
   $("#mood-scale").addEventListener("click", (e) => {
     const b = e.target.closest("[data-mood]");
@@ -6746,7 +6848,7 @@ function wire() {
   $("#ean-lookup").addEventListener("click", lookupBarcode);
   foodForm.elements.ean.addEventListener("keydown", (e) => {
     // barcode scanners type the digits and press Enter
-    if (e.key === "Enter") {
+    if (isEnter(e)) {
       e.preventDefault();
       lookupBarcode();
     }
@@ -6818,7 +6920,7 @@ function wire() {
   $("#trip-day").addEventListener("change", renderTrip); // expiry dates can't be before it
   $("#trip-body").addEventListener("input", tripInput);
   $("#trip-body").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.closest("input")) {
+    if (isEnter(e) && e.target.closest("input")) {
       e.preventDefault(); // Enter in a row moves on to the next food instead of submitting
       $("#trip-search").focus();
     }
@@ -6846,7 +6948,7 @@ function wire() {
   $("#extra-add").addEventListener("click", addExtra);
   $("#extra-body").addEventListener("input", extraInput);
   $("#extra-body").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.closest("input")) e.preventDefault();
+    if (isEnter(e) && e.target.closest("input")) e.preventDefault();
   });
   $("#extra-body").addEventListener("click", (e) => {
     const del = e.target.closest("[data-extra-del]");
@@ -6857,8 +6959,8 @@ function wire() {
   $("#trip-discount").addEventListener("input", renderTripTotal);
   $("#trip-fee").addEventListener("input", renderTripTotal);
   $("#trip-gift").addEventListener("change", renderTripTotal);
-  $("#trip-fee").addEventListener("keydown", (e) => e.key === "Enter" && e.preventDefault());
-  $("#trip-discount").addEventListener("keydown", (e) => e.key === "Enter" && e.preventDefault());
+  $("#trip-fee").addEventListener("keydown", (e) => isEnter(e) && e.preventDefault());
+  $("#trip-discount").addEventListener("keydown", (e) => isEnter(e) && e.preventDefault());
   $("#cart-delete").addEventListener("click", () => deleteCart(state.editingCartId));
   $("#stock-filter").addEventListener("input", () => renderGroceries());
   for (const r of $$('input[name="stock-sort"]')) r.addEventListener("change", () => renderGroceries());
@@ -6918,7 +7020,7 @@ function wire() {
     if (pick) state.shopPicks.set(Number(pick.dataset.shopPick), Number(pick.value));
   });
   $("#shop-list").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.matches("[data-shop-note]")) {
+    if (isEnter(e) && e.target.matches("[data-shop-note]")) {
       e.preventDefault();
       e.target.blur();
     }

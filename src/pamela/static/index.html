@@ -16,15 +16,15 @@
     <nav class="tabs" aria-label="Sections">
       <a href="#/" data-nav="day">Day</a>
       <div class="nav-group" data-nav-group="catalog">
-        <span class="nav-trigger" tabindex="0" aria-controls="nav-catalog">Catalog <span class="caret" aria-hidden="true">▾</span></span>
-        <ul class="nav-menu" id="nav-catalog" aria-label="Catalog">
+        <button type="button" class="nav-trigger" popovertarget="nav-catalog" aria-controls="nav-catalog" aria-expanded="false">Catalog <span class="caret" aria-hidden="true">▾</span></button>
+        <ul class="nav-menu" id="nav-catalog" popover="auto" aria-label="Catalog">
           <li><a href="#/foods" data-nav="foods">🥫 Food items</a></li>
           <li><a href="#/meals" data-nav="meals">⭐ Meals</a></li>
         </ul>
       </div>
       <div class="nav-group" data-nav-group="stock">
-        <span class="nav-trigger" tabindex="0" aria-controls="nav-stock">Food <span class="caret" aria-hidden="true">▾</span></span>
-        <ul class="nav-menu" id="nav-stock" aria-label="Food">
+        <button type="button" class="nav-trigger" popovertarget="nav-stock" aria-controls="nav-stock" aria-expanded="false">Food <span class="caret" aria-hidden="true">▾</span></button>
+        <ul class="nav-menu" id="nav-stock" popover="auto" aria-label="Food">
           <li><a href="#/fridge" data-nav="fridge">🧊 Fridge</a></li>
           <li><a href="#/stock" data-nav="stock">📦 Stock</a></li>
           <li><a href="#/carts" data-nav="carts">🛒 Carts</a></li>
@@ -32,8 +32,8 @@
       </div>
       <a href="#/history" data-nav="history">History</a>
       <div class="nav-group" data-nav-group="settings">
-        <span class="nav-trigger" tabindex="0" aria-controls="nav-settings">Settings <span class="caret" aria-hidden="true">▾</span></span>
-        <ul class="nav-menu" id="nav-settings" aria-label="Settings">
+        <button type="button" class="nav-trigger" popovertarget="nav-settings" aria-controls="nav-settings" aria-expanded="false">Settings <span class="caret" aria-hidden="true">▾</span></button>
+        <ul class="nav-menu" id="nav-settings" popover="auto" aria-label="Settings">
           <li><a href="#/targets" data-nav="targets">🎯 Targets</a></li>
           <li><a href="#/settings" data-nav="global">🧍 Global</a></li>
         </ul>
@@ -843,7 +843,7 @@
             then only the barcode itself is sent.</p>
           <p>💾 <b>No save button needed.</b> Everything you add or change is saved the moment you do it.</p>
           <p>🗺️ <b>Finding your way.</b> The tabs at the top are the parts of the app. <b>Catalog ▾</b>,
-            <b>Food ▾</b> and <b>Settings ▾</b> open a menu with a few tabs when you point at them:</p>
+            <b>Food ▾</b> and <b>Settings ▾</b> open a menu with a few tabs when you point at them or click them:</p>
           <ul class="help-tour">
             <li><b>Day</b>: your diary for one day. This is where you'll spend most of your time.</li>
             <li><b>Catalog ▾</b>: <b>Food items</b>, your own list of foods and their nutrition, and
@@ -1444,6 +1444,20 @@
     </form>
   </dialog>
 
+  <dialog id="save-meal-dialog" class="exit-dialog lot-dialog" aria-labelledby="save-meal-h" aria-describedby="save-meal-what" closedby="any">
+    <form id="save-meal-form" novalidate>
+      <h2 id="save-meal-h">⭐ Save as a meal</h2>
+      <p id="save-meal-what"></p>
+      <div class="dialog-fields">
+        <label class="field span2"><span>Name</span><input type="text" name="name" required maxlength="200" autocomplete="off"></label>
+      </div>
+      <p class="hint error dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" commandfor="save-meal-dialog" command="close">Cancel</button>
+        <button type="submit" class="btn primary">Save meal</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="keep-dialog" class="exit-dialog lot-dialog" aria-labelledby="keep-h">
     <form id="keep-form" novalidate>
       <h2 id="keep-h">🍱 Keep in stock</h2>
@@ -1493,6 +1507,12 @@
   </dialog>
 
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <!-- Messages shown in the toast are read out from here (where ariaNotify isn't there). -->
+  <div class="sr" id="announce" aria-live="polite"></div>
+  <div class="sr" id="announce-error" aria-live="assertive"></div>
+  <div id="toast" class="toast" popover="manual" role="region" aria-label="Notification">
+    <span id="toast-msg"></span>
+    <button type="button" class="toast-close" popovertarget="toast" popovertargetaction="hide" aria-label="Dismiss" title="Dismiss">✕</button>
+  </div>
 </body>
 </html>
