@@ -583,7 +583,7 @@ function openDayPicker() {
  * onPick(food) is called on a choice; onCreate(query), if given, adds a last
  * "create / look up" option (createLabel(query) words it, as HTML). Enter never submits a form unless canSubmit() says so.
  */
-function foodCombo({ input, list, onPick, onCreate, createLabel, onInput, canSubmit = () => false, showStock = () => true, kind = "foods" }) {
+function foodCombo({ input, list, onPick, onCreate, createLabel, onInput, canSubmit = () => false, showStock = () => true, kind = "foods", order = "uses" }) {
   // pending: a search is waiting (debounce or request). Enter meanwhile is held
   // and picks the first fresh result, so fast typing and barcode scanners
   // (digits + Enter in a few ms) never pick a stale suggestion.
@@ -627,7 +627,7 @@ function foodCombo({ input, list, onPick, onCreate, createLabel, onInput, canSub
     const q = input.value.trim();
     const seq = ++c.seq;
     try {
-      const foods = await api("GET", `/foods?limit=12&kind=${kind}&q=${encodeURIComponent(q)}`);
+      const foods = await api("GET", `/foods?limit=12&kind=${kind}&order=${order}&q=${encodeURIComponent(q)}`);
       if (seq !== c.seq) return;
       c.pending = false;
       c.results = foods;
@@ -6565,6 +6565,7 @@ function wire() {
   });
   foodCombo({
     input: $("#food-search"),
+    order: "have", // favorites, then what you have in stock, then A-Z
     showStock: () => !eatenOut(),
     list: $("#food-suggest"),
     onPick: selectFood,
@@ -6634,6 +6635,7 @@ function wire() {
   });
   foodCombo({
     input: $("#draft-search"),
+    order: "have", // favorites, then what you have in stock, then A-Z
     showStock: () => !draftOut(),
     list: $("#draft-suggest"),
     onPick: (f) => {

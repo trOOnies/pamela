@@ -389,8 +389,11 @@ def list_foods(
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     kind: Literal["all", "foods", "meta"] = "all",
     meta: int | None = None,
+    order: Literal["uses", "have"] = "uses",
 ) -> list[dict]:
-    """Foods ordered by how often they were logged recently, then by name.
+    """Foods ordered favorites first, then by how often they were logged recently,
+    then by name; with ``order=have`` (the Day tab), favorites first, then those
+    left in stock, then by name.
 
     ``q`` matches every whitespace-separated word against name, brand or barcode,
     ignoring case and accents.
@@ -412,7 +415,8 @@ def list_foods(
     sql = _FOOD_SELECT
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY f.favorite DESC, uses DESC, f.name COLLATE NOCASE LIMIT ?"
+    then = f"COALESCE(s.in_stock, 0) > {EPS} DESC" if order == "have" else "uses DESC"
+    sql += f" ORDER BY f.favorite DESC, {then}, f.name COLLATE NOCASE LIMIT ?"
     return conn.execute(sql, (*params, limit)).fetchall()
 
 
