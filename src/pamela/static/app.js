@@ -3282,13 +3282,17 @@ function fmtMoney(n) {
   const s = Math.abs(Number(n)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `${n < 0 ? "−" : ""}$${s}`;
 }
-/** "500 g", plus "· 2 packs" when the food has a package size. */
-function fmtStock(qty, f) {
-  let s = `${fmtQty(qty)} ${esc(f.unit)}`;
+/** "500 g", plus "· 2 packs" when the food has a package size. With ``total`` (part of
+ * the stock is elsewhere), each says what it is a part of: "500 of 800 g · 2 of 3.2 packs". */
+function fmtStock(qty, f, total = null) {
+  const of = (x) => (total == null ? "" : ` <span class="ff-of">of ${x}</span>`);
+  let s = `${fmtQty(qty)}${of(fmtQty(total))} ${esc(f.unit)}`;
   if (f.package_qty && qty > 0) {
     const p = qty / f.package_qty;
+    const all = total == null ? p : total / f.package_qty;
     // a small part of a pack would round to "0 packs"
-    s += p < 0.05 ? ` <small>· &lt; 0.1 pack</small>` : ` <small>· ${fmt(p, 1)} pack${Math.abs(p - 1) < 0.05 ? "" : "s"}</small>`;
+    const n = p < 0.05 ? "&lt; 0.1" : fmt(p, 1);
+    s += ` <small>· ${n}${of(fmt(all, 1))} pack${Math.abs(all - 1) < 0.05 || (total == null && p < 0.05) ? "" : "s"}</small>`;
   }
   return s;
 }
@@ -4387,7 +4391,7 @@ function fridgeRow(f, sector) {
     : "";
   const split = f.places > 1 || (sector && f.quantity < f.in_stock - 1e-6);
   const left = has
-    ? `${fmtStock(f.quantity, f)}${split ? ` <span class="ff-of">of ${fmtQty(f.in_stock)}</span>` : ""}`
+    ? fmtStock(f.quantity, f, split ? f.in_stock : null)
     : "none left";
   const expired = has && expiryClass(f.next_expiry) === "past";
   return `<li class="${has ? "" : "out"}${ticked ? " ticked" : ""}"${has ? "" : ` title="None left in stock: it comes back here when you buy it again"`}>
@@ -4614,6 +4618,44 @@ async function moveFood(foodId, from, to, quantity = null) {
 // moving --------------------------------------------------------------------------------
 
 let moving = null; // { f, from } (a food) or { meal } (a meal in stock) while the dialog is open
+let moveInPacks = false; // the last choice of the move dialog's units/packs toggle, for foods with a package
+
+/** Whether the move dialog counts in packs (only for a food with a package size). */
+const movePacks = () => !!(moving?.f?.package_qty && $("#move-form").elements.mode.value === "pack");
+const round2 = (x) => Math.round(x * 100) / 100;
+
+/** What the move dialog's amount means, in the food's unit: { q, all }; q is null if empty. */
+function moveAmount() {
+  const { f } = moving;
+  const v = num($("#move-form").elements.quantity.value);
+  if (v == null) return { q: null, all: false };
+  // in packs the box shows 2 decimals, so "all" is judged in packs
+  if (movePacks()) return { q: v * f.package_qty, all: v >= f.quantity / f.package_qty - 0.005 };
+  return { q: v, all: v >= f.quantity - 0.005 };
+}
+
+/** Puts ``q`` (in the food's unit) in the amount box, in the units or packs shown. */
+function setMoveAmount(q) {
+  const { f } = moving;
+  const el = $("#move-form").elements;
+  el.quantity.value = q == null ? "" : round2(movePacks() ? q / f.package_qty : q);
+  el.quantity.max = round2(movePacks() ? f.quantity / f.package_qty : f.quantity);
+}
+
+/** The quick amounts, labelled in the units or packs shown. */
+function renderMoveChips() {
+  const { f } = moving;
+  const packs = movePacks();
+  const chips = [["All", f.quantity], ["Half", f.quantity / 2]];
+  if (f.package_qty && f.package_qty < f.quantity - 1e-6) {
+    if (packs) chips.push(["½ pack", f.package_qty / 2]);
+    chips.push(["1 pack", f.package_qty]);
+  }
+  const small = (q) => (packs ? `${fmt(q / f.package_qty, 2)} pack${Math.abs(q / f.package_qty - 1) < 0.005 ? "" : "s"}` : `${fmtQty(q)} ${esc(f.unit)}`);
+  $("#move-chips").innerHTML = chips
+    .map(([label, q]) => `<button type="button" class="chip" data-move-q="${q}">${label} <small>${small(q)}</small></button>`)
+    .join("");
+}
 
 /** Puts a meal in stock in a sector (null: in none): it moves whole. */
 async function moveMeal(id, to) {
@@ -4659,14 +4701,15 @@ function openMove(foodId, from, to = null) {
   $("#move-h").textContent = from == null ? "📥 Put in a sector" : "↔️ Move to another sector";
   $("#move-what").innerHTML = `${foodLabel(f)}: ${fmtQty(f.quantity)} ${esc(f.unit)} ${spot.sec ? `in ${esc(sectorName(spot.sec))}` : "not in a sector"}.`;
   $("#move-unit").textContent = f.unit;
-  el.quantity.value = Math.round(f.quantity * 100) / 100;
-  el.quantity.max = f.quantity;
-  // quick amounts: halves and packs
-  const chips = [["All", f.quantity], ["Half", f.quantity / 2]];
-  if (f.package_qty && f.package_qty < f.quantity - 1e-6) chips.push(["1 pack", f.package_qty]);
-  $("#move-chips").innerHTML = chips
-    .map(([label, q]) => `<button type="button" class="chip" data-move-q="${q}">${label} <small>${fmtQty(q)} ${esc(f.unit)}</small></button>`)
-    .join("");
+  // a food with a package size can be counted in packs too
+  const hasPack = !!f.package_qty;
+  $("#move-unit").hidden = hasPack;
+  $("#move-mode").hidden = !hasPack;
+  $(".move-qty", $("#move-form")).classList.toggle("span2", hasPack);
+  $("#move-mode-unit").textContent = f.unit;
+  el.mode.value = hasPack && moveInPacks ? "pack" : "unit";
+  setMoveAmount(f.quantity);
+  renderMoveChips();
   updateMoveHint();
   $("#move-dialog").showModal();
   el.quantity.select();
@@ -4675,11 +4718,12 @@ function openMove(foodId, from, to = null) {
 function updateMoveHint() {
   if (!moving || moving.meal) return;
   const { f, from } = moving;
-  const q = num($("#move-form").elements.quantity.value);
-  const all = q != null && q >= f.quantity - 0.005;
+  const { q, all } = moveAmount();
   let hint;
   if (from == null) hint = all ? "It all goes there." : "That amount goes there; the rest stays out of any sector.";
   else hint = all ? "All of it moves there." : "That amount moves there; the rest stays here.";
+  // in packs, say how much that is in the food's unit
+  if (movePacks() && q != null && q > 0) hint = `${fmtQty(all ? f.quantity : q)} ${f.unit}. ${hint}`;
   $("#move-hint").textContent = hint;
 }
 
@@ -4697,13 +4741,15 @@ async function submitMove(ev) {
     return;
   }
   const { f, from } = moving;
-  const q = num(el.quantity.value);
+  const { q, all } = moveAmount(); // all of it: let the server take the exact amount
   const to = num(el.to.value);
   if (!q || q <= 0) return toast("Enter how much to move", true);
-  if (q > f.quantity + 0.005) return toast(`There are only ${fmtQty(f.quantity)} ${f.unit} there`, true);
+  if (!all && q > f.quantity + 0.005) {
+    const there = movePacks() ? `${fmt(f.quantity / f.package_qty, 2)} packs (${fmtQty(f.quantity)} ${f.unit})` : `${fmtQty(f.quantity)} ${f.unit}`;
+    return toast(`There are only ${there} there`, true);
+  }
   if (to == null) return toast("Pick a sector", true);
-  const all = q >= f.quantity - 0.005; // all of it: let the server take the exact amount
-  if (await moveFood(f.food_id, from, to, all ? null : q)) {
+  if (await moveFood(f.food_id, from, to, all ? null : round2(q))) {
     $("#move-dialog").close();
     moving = null;
   }
@@ -4811,13 +4857,25 @@ function wireFridge() {
   });
 
   $("#move-form").addEventListener("submit", submitMove);
-  $("#move-form").addEventListener("input", updateMoveHint);
+  $("#move-form").addEventListener("input", (e) => {
+    if (e.target.name !== "mode" || !moving?.f) return updateMoveHint();
+    // switching units ⇄ packs keeps the amount, shown the other way
+    const { f } = moving;
+    const v = num(e.target.form.elements.quantity.value);
+    const wasPacks = e.target.value === "unit";
+    let q = v == null ? null : wasPacks ? v * f.package_qty : v;
+    if (q != null && q >= f.quantity - 0.005 * (wasPacks ? f.package_qty : 1)) q = f.quantity; // "all" stays all
+    moveInPacks = !wasPacks;
+    setMoveAmount(q);
+    renderMoveChips();
+    updateMoveHint();
+  });
   $("#move-dialog").addEventListener("close", () => (moving = null));
   $("#move-chips").addEventListener("click", (e) => {
     const c = e.target.closest("[data-move-q]");
     if (!c) return;
     const input = $("#move-form").elements.quantity;
-    input.value = Math.round(Number(c.dataset.moveQ) * 100) / 100;
+    setMoveAmount(Number(c.dataset.moveQ));
     updateMoveHint();
     input.focus();
   });

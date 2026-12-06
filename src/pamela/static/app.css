@@ -1261,4 +1261,6 @@ tr.unpicked td[data-k] { color: var(--text-3); font-style: italic; }
 .sm-stocked { font-size: .78rem; font-weight: 400; color: var(--text-2); white-space: nowrap; margin-left: 6px; }
 .fridge-foods li.ff-meal .ff-name { font-weight: 500; }
 .move-dialog-meal .move-qty, .move-dialog-meal #move-chips { display: none; }
+#move-mode[hidden], #move-unit[hidden] { display: none; }
+#move-mode span { padding: 3px 8px; }
 #keep-dialog .keep-eat[hidden] { display: none; }
