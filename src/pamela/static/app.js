@@ -1075,7 +1075,34 @@ function renderSummary() {
       <div class="stat"><div class="k">Net kcal</div><div class="v">${fmt(totals.kcal - burned_kcal)}</div></div>
       <div class="stat"><div class="k">Active</div><div class="v">${fmt(active_min)}<small> min</small></div></div>
       ${stepsLine(sb)}
+    </div>
+    ${countedToggle()}`;
+}
+
+/** The switch that leaves the day out of the statistics (History), and what that means. */
+function countedToggle() {
+  const { day, excluded } = state.dayData;
+  const future = day > todayISO();
+  const tip = "Off: History's averages, counts, latest weight and body fat leave this day out. Its food still counts as eaten, and as taken from your stock";
+  return `<div class="sum-counted${excluded ? " off" : ""}">
+      <label class="chip-check" title="${esc(tip)}"><input type="checkbox" id="day-counted"${excluded ? "" : " checked"}${future ? " disabled" : ""}><span>📊 Count this day in statistics</span></label>
+      ${excluded ? `<small>Left out of History's averages and counts. Its food still counts as eaten.</small>` : ""}
     </div>`;
+}
+
+async function setDayCounted(counted) {
+  const day = state.day;
+  try {
+    const r = await api("PUT", `/days/${day}/excluded`, { excluded: !counted });
+    if (day !== state.day || !state.dayData) return;
+    state.dayData.excluded = r.excluded;
+    renderSummary();
+    $("#day-counted")?.focus();
+    toast(r.excluded ? `${fmtDayWd(day)} is left out of the statistics` : `${fmtDayWd(day)} counts in the statistics again`);
+  } catch (err) {
+    showError(err);
+    renderSummary();
+  }
 }
 
 /** Under Burned / Active: what the day's steps add to them. */
@@ -5795,17 +5822,21 @@ function moodLabel(mood) {
 }
 
 function renderHistory(days, baseline) {
+  // The tiles leave out the days set not to count in the statistics (Day tab); the
+  // charts and the table still show them, faded.
+  const counted = days.filter((d) => !d.excluded);
+  const left = days.length - counted.length;
   // A logged day has food with calories: a day with only a 0 kcal entry (a pill,
   // water) would count as eating nothing and pull the averages down.
-  const logged = days.filter((d) => d.kcal > 0);
+  const logged = counted.filter((d) => d.kcal > 0);
   // Today is still going: its food, steps and burned kcal would pull the averages down.
   const today = todayISO();
-  const done = days.filter((d) => d.day !== today);
+  const done = counted.filter((d) => d.day !== today);
   const avg = (key, list = logged.filter((d) => d.day !== today)) =>
     list.length ? list.reduce((s, d) => s + d[key], 0) / list.length : null;
-  const withKey = (key, list = days) => list.filter((d) => d[key] != null);
+  const withKey = (key, list = counted) => list.filter((d) => d[key] != null);
   const t = days[days.length - 1].targets; // in force on the last (latest) day
-  const activeDays = days.filter((d) => d.active_min > 0).length;
+  const activeDays = counted.filter((d) => d.active_min > 0).length;
   const sleepAvg = avg("sleep_min", withKey("sleep_min"));
   const moodAvg = avg("mood", withKey("mood"));
   const lastOf = (key) => withKey(key).at(-1);
@@ -5833,8 +5864,8 @@ function renderHistory(days, baseline) {
   const tiles = [
     { k: "Avg kcal / logged day", v: fmt(avg("kcal")), s: t.kcal ? `of ${fmt(t.kcal)}` : "", g: gauge(avg("kcal"), t.kcal, true) },
     { k: "Avg protein", v: `${fmt(avg("protein_g"))} g`, s: t.protein_g ? `of ${fmt(t.protein_g)} g` : "", g: gauge(avg("protein_g"), t.protein_g, true) },
-    { k: "Days logged", v: `${logged.length}`, s: `of ${days.length}`, g: gauge(logged.length, days.length) },
-    { k: "Active days", v: `${activeDays}`, s: `of ${days.length}`, g: gauge(activeDays, days.length) },
+    { k: "Days logged", v: `${logged.length}`, s: `of ${counted.length}`, g: gauge(logged.length, counted.length) },
+    { k: "Active days", v: `${activeDays}`, s: `of ${counted.length}`, g: gauge(activeDays, counted.length) },
     { k: "Avg burned / day", v: fmt(avg("burned_kcal", done)), s: "kcal" },
     { k: "Avg steps", v: fmt(stepsAvg), s: t.steps ? `of ${fmt(t.steps)}` : "", g: gauge(stepsAvg, t.steps) },
     { k: "Avg sleep", v: sleepAvg != null ? fmtSleep(sleepAvg) : "–", s: t.sleep_h ? `of ${fmtSleep(t.sleep_h * 60)} h` : "h", g: gauge(sleepAvgH, t.sleep_h) },
@@ -5851,7 +5882,7 @@ function renderHistory(days, baseline) {
       const over = known.length ? ` · ${known.length} day${known.length === 1 ? "" : "s"}` : "";
       return { k: `Avg ${limit ? "caffeine" : mi.label.replace("Vitamin", "vitamin")}`, v: v != null ? `${fmt(v, v < 10 ? 1 : 0)} ${mi.unit}` : "–", s: `${tgt ? `${limit ? "max" : "of"} ${fmt(tgt)} ${mi.unit}` : ""}${over}`, g: gauge(v, tgt, false, limit), limit };
     }),
-    { k: "Days with ailments", v: `${days.filter((d) => d.ailments.length).length}`, s: `of ${days.length}`, title: ailmentTally(days) },
+    { k: "Days with ailments", v: `${counted.filter((d) => d.ailments.length).length}`, s: `of ${counted.length}`, title: ailmentTally(counted) },
   ];
   $("#history-tiles").innerHTML = tiles
     .map(({ k, v, s = "", g, t: tr, limit, title: tip }) => {
@@ -5865,6 +5896,9 @@ function renderHistory(days, baseline) {
       return `<div class="tile gauge${g.overshoot ? " overshoot" : ""}" style="--fill:${Math.min(100, Math.max(0, pct))}%"${title}>${body}</div>`;
     })
     .join("");
+  const excl = $("#history-excluded");
+  excl.hidden = !left;
+  excl.textContent = left ? `${left} day${left === 1 ? " is" : "s are"} left out of these figures (set on the Day tab); the charts and the table show ${left === 1 ? "it" : "them"} faded.` : "";
 
   barChart($("#chart-kcal"), days, "kcal", "kcal");
   barChart($("#chart-protein"), days, "protein_g", "g");
@@ -5878,9 +5912,9 @@ function renderHistory(days, baseline) {
   $("#history-body").innerHTML = days
     .toReversed()
     .map(
-      (d) => `<tr class="${d.entry_count || d.active_min || d.has_note || d.ailments.length || ["steps", "sleep_min", "mood", "weight_kg", "body_fat_pct"].some((k) => d[k] != null) ? "" : "nodata"}">
+      (d) => `<tr class="${d.entry_count || d.active_min || d.has_note || d.ailments.length || ["steps", "sleep_min", "mood", "weight_kg", "body_fat_pct"].some((k) => d[k] != null) ? "" : "nodata"}${d.excluded ? " excluded" : ""}">
       <td class="dow">${weekdayShort.format(parseISO(d.day))}</td>
-      <td><a href="#/day/${d.day}">${fmtDay(d.day)}</a>${d.has_note ? `<span class="note-flag" title="Has a note">📝</span>` : ""}</td>
+      <td><a href="#/day/${d.day}">${fmtDay(d.day)}</a>${d.has_note ? `<span class="note-flag" title="Has a note">📝</span>` : ""}${d.excluded ? `<span class="note-flag" title="Not counted in the statistics">🚫<span class="sr"> not counted in the statistics</span></span>` : ""}</td>
       <td class="n">${fmt(d.kcal)}</td>
       ${MACROS.map((m) => `<td class="n">${fmt(d[m.key])}</td>`).join("")}
       <td class="n">${fmt(d.burned_kcal)}</td><td class="n">${fmt(d.active_min)}</td>
@@ -6067,20 +6101,21 @@ function drawChart(el) {
   });
   s += `</g><g>`;
   if (line) {
-    const pts = days.map((d, i) => [d[key], m.left + i * band + band / 2]).filter(([v]) => v != null);
+    // a day left out of the statistics: its dot shows, the line goes past it
+    const pts = days.map((d, i) => [d.excluded ? null : d[key], m.left + i * band + band / 2]).filter(([v]) => v != null);
     if (pts.length > 1) s += `<path class="line" d="${pts.map(([v, x], j) => `${j ? "L" : "M"}${x},${y(v)}`).join("")}"/>`;
   }
   days.forEach((d, i) => {
     const v = d[key];
     if (line) {
-      if (v != null) s += `<circle class="dot" data-i="${i}" cx="${m.left + i * band + band / 2}" cy="${y(v)}" r="3.5"/>`;
+      if (v != null) s += `<circle class="dot${d.excluded ? " excluded" : ""}" data-i="${i}" cx="${m.left + i * band + band / 2}" cy="${y(v)}" r="3.5"/>`;
       return;
     }
     if (!v) return;
     const x = m.left + i * band + gap / 2, top = y(v), h = m.top + ih - top;
     const r = Math.min(4, bw / 2, h);
     // rounded data-end, square baseline
-    s += `<path class="bar" data-i="${i}" d="M${x},${m.top + ih}V${top + r}Q${x},${top} ${x + r},${top}H${x + bw - r}Q${x + bw},${top} ${x + bw},${top + r}V${m.top + ih}Z"/>`;
+    s += `<path class="bar${d.excluded ? " excluded" : ""}" data-i="${i}" d="M${x},${m.top + ih}V${top + r}Q${x},${top} ${x + r},${top}H${x + bw - r}Q${x + bw},${top} ${x + bw},${top + r}V${m.top + ih}Z"/>`;
   });
   s += `</g>`;
   // target: one horizontal segment per run of days with the same value
@@ -6123,7 +6158,7 @@ function drawChart(el) {
     const v = d[key];
     const target = tgt(d);
     const gap = d.micros_unknown && key in d.micros_unknown ? microGap(d, key) : "";
-    tip.innerHTML = `<b>${fmtDayWd(d.day)}</b>${fmt(v, digits)} ${unit}${target && v != null ? ` · ${fmt((v / target) * 100)}% of ${tname} ${fmt(target, digits)}` : ""}${gap ? `<br><small>${esc(gap)}</small>` : ""}`;
+    tip.innerHTML = `<b>${fmtDayWd(d.day)}</b>${fmt(v, digits)} ${unit}${target && v != null ? ` · ${fmt((v / target) * 100)}% of ${tname} ${fmt(target, digits)}` : ""}${gap ? `<br><small>${esc(gap)}</small>` : ""}${d.excluded ? "<br><small>🚫 Not counted in the statistics</small>" : ""}`;
     tip.hidden = false;
     const tw = tip.offsetWidth;
     tip.style.left = `${Math.min(e.clientX + 12, window.innerWidth - tw - 8)}px`;
@@ -6175,7 +6210,7 @@ function drawSplitChart(el, days) {
     if (!sh) return;
     const x = m.left + i * band + gap / 2;
     let at = 0;
-    s += `<g class="stack" data-i="${i}">`;
+    s += `<g class="stack${days[i].excluded ? " excluded" : ""}" data-i="${i}">`;
     sh.forEach((p, j) => {
       s += `<rect x="${x}" y="${y(at + p)}" width="${bw}" height="${p * ih}" style="fill:${macros[j].color}"/>`;
       at += p;
@@ -6860,6 +6895,9 @@ function wire() {
   $("#activity-form").elements.duration_min.addEventListener("input", updateActivityForm);
   $("#act-cancel").addEventListener("click", resetActivityForm);
   $("#clear-day").addEventListener("click", clearDay);
+  $("#summary").addEventListener("change", (e) => {
+    if (e.target.id === "day-counted") setDayCounted(e.target.checked);
+  });
 
   // Danger Zone (its checkboxes come with the vocabulary: buildVocabControls)
   $("#wipe-list").addEventListener("change", updateWipeForm);

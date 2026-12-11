@@ -231,8 +231,8 @@ def test_it_logs_the_meal_it_was_made_from(client, pasta):
     client.post("/api/reminders", json={
         "saved_meal_id": saved["id"], "repeat": "daily", "start_day": D[5]})
     sm = make(client, [{"food_id": pasta["id"], "quantity": 400}], saved_meal_id=saved["id"])
-    eat(client, sm["id"], 1)
-    day = client.get(f"/api/days/{D[1]}").json()
+    eat(client, sm["id"], 1, day=D[0])  # reminders show on today only
+    day = client.get(f"/api/days/{D[0]}").json()
     assert day["entries"][0]["saved_meal_id"] == saved["id"]
     assert day["reminders"][0]["done"]
 

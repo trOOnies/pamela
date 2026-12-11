@@ -119,3 +119,15 @@ def test_meal_and_meta_reminders(client, oats):
     assert client.post("/api/wipe", json={"what": ["reminders"]}).json()["counts"] == {
         "reminders": 2
     }
+
+
+def test_reminders_show_on_today_only(client, lentils):
+    today = dt.date.today()
+    start = (today - dt.timedelta(days=7)).isoformat()
+    client.post(
+        "/api/reminders", json={"food_id": lentils["id"], "repeat": "daily", "start_day": start}
+    )
+    assert len(client.get(f"/api/days/{today.isoformat()}").json()["reminders"]) == 1
+    # a past day's are over, met or not; a later day's aren't due yet
+    for other in (today - dt.timedelta(days=1), today + dt.timedelta(days=1)):
+        assert client.get(f"/api/days/{other.isoformat()}").json()["reminders"] == []

@@ -63,6 +63,8 @@ from .schemas import (
     CopiedMeal,
     CopyMealIn,
     Day,
+    DayExcluded,
+    DayExcludedIn,
     DayMetrics,
     DayMetricsIn,
     DayNote,
@@ -972,7 +974,10 @@ def delete_reminder(reminder_id: int, conn: Conn) -> Response:
 
 
 def _day_reminders(conn: sqlite3.Connection, day: dt.date) -> list[dict]:
-    """The reminders due on a day, each with whether it was eaten that day."""
+    """The reminders due on a day, each with whether it was eaten that day. Today only:
+    a past day's are over, met or not, and a later day's aren't due yet."""
+    if day != dt.date.today():
+        return []
     rows = [r for r in conn.execute(_REMINDER_SELECT + _REMINDER_ORDER) if _is_due(r, day)]
     done = _reminders_done(conn, day.isoformat())
     for r in rows:
@@ -2838,6 +2843,27 @@ def update_day_note(day: dt.date, note: DayNoteIn, conn: Conn) -> dict:
     return {"text": _note(conn, iso)}
 
 
+# --- days left out of the statistics -------------------------------------------
+
+
+def _is_excluded(conn: sqlite3.Connection, iso: str) -> bool:
+    return conn.execute("SELECT 1 FROM excluded_days WHERE day = ?", (iso,)).fetchone() is not None
+
+
+@router.put("/days/{day}/excluded", response_model=DayExcluded)
+def update_day_excluded(day: dt.date, body: DayExcludedIn, conn: Conn) -> dict:
+    """Leave a day out of the statistics (History's averages and counts, the latest
+    weight and body fat), or count it again. What it logs still counts for everything
+    else: the food eaten, taken from the stock, the reminders."""
+    _not_future(day)
+    iso = day.isoformat()
+    if body.excluded:
+        conn.execute("INSERT OR IGNORE INTO excluded_days (day) VALUES (?)", (iso,))
+    else:
+        conn.execute("DELETE FROM excluded_days WHERE day = ?", (iso,))
+    return {"excluded": _is_excluded(conn, iso)}
+
+
 # --- aggregates --------------------------------------------------------------
 
 
@@ -2856,6 +2882,7 @@ def clear_day(day: dt.date, conn: Conn) -> dict:
             ("notes", "day_notes"),
         )
     }
+    conn.execute("DELETE FROM excluded_days WHERE day = ?", (iso,))
     _drop_empty_meal_logs(conn)
     return {"counts": counts}
 
@@ -2955,6 +2982,7 @@ def read_day(day: dt.date, conn: Conn, config: Config) -> dict:
         "estimate_weight_kg": weight,
         "targets": _targets_on(_target_periods(conn), iso),
         "reminders": _day_reminders(conn, day),
+        "excluded": _is_excluded(conn, iso),
     }
 
 
@@ -2975,12 +3003,12 @@ def _steps_covered(conn: sqlite3.Connection, start: str, end: str) -> dict[str, 
 
 @router.get("/history/baseline", response_model=BodyBaseline)
 def read_history_baseline(conn: Conn, before: dt.date) -> dict:
-    """The latest weight and body fat logged strictly before ``before``: what a
-    period's latest values are compared with."""
+    """The latest weight and body fat logged strictly before ``before``, on a day that
+    counts in the statistics: what a period's latest values are compared with."""
     def last(col: str) -> dict | None:
         return conn.execute(
             f"SELECT day, {col} AS value FROM day_metrics WHERE {col} IS NOT NULL AND day < ? "
-            "ORDER BY day DESC LIMIT 1",
+            "AND day NOT IN (SELECT day FROM excluded_days) ORDER BY day DESC LIMIT 1",
             (before.isoformat(),),
         ).fetchone()
 
@@ -3043,6 +3071,10 @@ def _history_days(
         r["day"]
         for r in conn.execute("SELECT day FROM day_notes WHERE day BETWEEN ? AND ?", span)
     }
+    excluded = {
+        r["day"]
+        for r in conn.execute("SELECT day FROM excluded_days WHERE day BETWEEN ? AND ?", span)
+    }
     periods = _target_periods(conn)
     covered = _steps_covered(conn, *span)
     last = _last_weight(conn, span[0], before=True)  # updated as days go by
@@ -3069,6 +3101,7 @@ def _history_days(
                 steps=steps["total"],
                 steps_estimated=steps["estimated"],
                 has_note=iso in noted,
+                excluded=iso in excluded,
                 targets=_targets_on(periods, iso),
             )
         )
@@ -3157,7 +3190,7 @@ def export_food_log(conn: Conn, config: Config) -> Response:
 
 _HISTORY_COLUMNS = ("day", *MACRO_FIELDS, *MICRO_FIELDS, "foods_logged", "burned_kcal",
                     "active_min", "steps", "steps_estimated", "sleep_h", "weight_kg",
-                    "body_fat_pct", "mood", "ailments", "note")
+                    "body_fat_pct", "mood", "ailments", "note", "counted_in_statistics")
 
 
 @router.get("/export/history.csv", tags=["data"])
@@ -3180,7 +3213,7 @@ def export_history(conn: Conn, config: Config) -> Response:
             *(getattr(h, k) for k in (*MACRO_FIELDS, *MICRO_FIELDS)),
             h.entry_count, h.burned_kcal, h.active_min, h.steps, h.steps_estimated,
             None if h.sleep_min is None else h.sleep_min / 60, h.weight_kg, h.body_fat_pct,
-            h.mood, "; ".join(h.ailments), notes.get(h.day.isoformat(), ""),
+            h.mood, "; ".join(h.ailments), notes.get(h.day.isoformat(), ""), not h.excluded,
         ]
         for h in days
     )

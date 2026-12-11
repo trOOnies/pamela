@@ -781,6 +781,15 @@ MIGRATIONS: list[str] = [
     """
     CREATE INDEX food_entries_food ON food_entries (food_id, day);
     """,
+    # 38: days left out of the statistics (History's averages and counts, latest weight
+    # and body fat): an odd day (ill, travelling, a feast) whose food still counts as
+    # eaten, and as taken from the stock.
+    """
+    CREATE TABLE excluded_days (
+        day        TEXT PRIMARY KEY,                    -- YYYY-MM-DD
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    """,
 ]
 
 # Shown for an exercise type without an emoji of its own.

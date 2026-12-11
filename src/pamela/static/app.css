@@ -649,6 +649,10 @@ th[aria-sort] { color: var(--text); }
 .chart .target-lbl { fill: var(--text-2); font-size: 11px; }
 .chart .hit { fill: transparent; cursor: pointer; }
 .chart .stack.hot { filter: brightness(1.12); }
+/* a day left out of the statistics (Day tab): shown, faded */
+.chart .bar.excluded, .chart .dot.excluded, .chart .stack.excluded { opacity: .35; }
+.history-table tr.excluded td { opacity: .55; }
+.history-excluded { margin: 0; font-size: .85rem; color: var(--text-2); }
 .split-card .split-legend { margin-top: 0; }
 .split-card h3::before { display: none; } /* three series: the legend has their colors */
 .split-legend .dash-key { display: inline-flex; align-items: center; gap: 5px; }
@@ -1160,6 +1164,11 @@ body:not([data-view="day"]) .daynav { visibility: hidden; }
 
 /* --- day summary: what steps add ------------------------------------------- */
 .sum-steps { grid-column: 1 / -1; font-size: .8rem; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+/* --- day summary: whether the day counts in the statistics ----------------------- */
+.sum-counted { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.sum-counted small { color: var(--text-3); font-size: .8rem; }
+.sum-counted.off .chip-check { color: var(--warn); }
 
 /* --- expired: a red warning in Groceries and Fridge -------------------------------- */
 .expired-alert {

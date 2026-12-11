@@ -589,6 +589,7 @@
         </div>
       </div>
       <div class="tiles" id="history-tiles"></div>
+      <p class="history-excluded" id="history-excluded" hidden></p>
       <div class="charts">
         <section class="card" style="--series:var(--c-kcal)"><h3>Calories eaten (kcal)</h3><div class="chart" id="chart-kcal"></div></section>
         <section class="card" style="--series:var(--c-protein)"><h3>Protein (g)</h3><div class="chart" id="chart-protein"></div></section>
@@ -729,8 +730,8 @@
           <p class="hint span2" id="rm-hint" aria-live="polite"></p>
           <button class="btn primary span2" type="submit" id="rm-submit">Add reminder</button>
         </form>
-        <p class="hint at-explain">Due reminders show at the top of the Day tab's Food card. Logging
-          the food or meal that day ticks it off until next time.</p>
+        <p class="hint at-explain">Due reminders show at the top of the Day tab's Food card, for today
+          only. Logging the food or meal that day ticks it off until next time.</p>
       </section>
 
       <section class="card" aria-labelledby="rm-list-h">
@@ -825,6 +826,7 @@
               <li><a href="#/help" data-jump="help-day-body">Weight and body fat</a></li>
               <li><a href="#/help" data-jump="help-day-notes">Notes</a></li>
               <li><a href="#/help" data-jump="help-day-activity">Activity</a></li>
+              <li><a href="#/help" data-jump="help-day-counted">Leaving a day out of the statistics</a></li>
               <li><a href="#/help" data-jump="help-day-clear">Clearing a day</a></li>
               <li><a href="#/help" data-jump="help-day-summary">Summary</a></li>
             </ol></li>
@@ -904,8 +906,9 @@
             Meals do the same for each of their foods, adding up a food that's listed twice.
             Foods you never bought in Carts aren't checked.</p>
           <p>⏰ <b>Reminders.</b> A food or meal you asked to be reminded of (in Settings) shows above
-            the form on the days it's due. <b>Log it</b> fills in the form; once it's logged that day,
-            the reminder goes away until next time.</p>
+            the form when it's due today (a past day shows none, whether it was met or not).
+            <b>Log it</b> fills in the form; once it's logged that day, the reminder goes away
+            until next time.</p>
           <p>🆕 Not in your foods yet? Pick <i>Create</i> (or <i>Look up barcode</i>) at the end of
             the list, and the Food items tab opens with it filled in.</p>
           <p>🍽️ <b>Eaten out?</b> At a restaurant or at a friend's, the food didn't come from home.
@@ -1014,10 +1017,18 @@
           <p>⠿ Activities sort by hand too, with the grip on their left, just like the food log. Once
             you've sorted a day's activities, a new one goes at the bottom, whatever its time.</p>
 
+          <h3 id="help-day-counted">📊 Leaving a day out of the statistics</h3>
+          <p>An odd day (ill, travelling, a feast) can skew your averages. Untick <b>Count this day in
+            statistics</b>, at the bottom of the summary, and History's cards (averages, days logged,
+            active days, ailments, latest weight and body fat) leave it out; its charts and table still
+            show it, faded, marked 🚫. Everything else still counts: its food is eaten, taken from your
+            stock, and ticks off reminders. Tick it again to count the day back in.</p>
+
           <h3 id="help-day-clear">🗑️ Clearing a day</h3>
           <p><b>Clear this day</b>, below the notes, deletes everything logged on the day you're
             looking at: its food, activities, check-in and note, as if it had never been filled in.
-            What its food took from your stock goes back. You're asked first, and it can't be undone.
+            What its food took from your stock goes back, and it counts in the statistics again.
+            You're asked first, and it can't be undone.
             Your foods and meals stay.</p>
 
           <h3 id="help-day-summary">📊 Summary</h3>
@@ -1284,7 +1295,8 @@
             Average calories or protein more than 10% above target turn the card amber. They average
             the days logged, which are the days with any calories: one with only a 0 kcal entry
             (a pill, water) doesn't count. Today is left out of the calorie, protein, steps and
-            burned averages until it's over, since it's still adding up.</p>
+            burned averages until it's over, since it's still adding up. A day set not to count in
+            the statistics (on the Day tab) is left out of every card.</p>
           <p>⚖️ Latest weight and body fat show <span class="trend-demo up">▲</span> up,
             <span class="trend-demo flat">–</span> no change or <span class="trend-demo down">▼</span> down,
             compared with the latest value logged <i>before</i> the period. Hover for the exact change.</p>
@@ -1329,8 +1341,8 @@
             take per minute, so your day's steps don't count them twice; leave it empty for the rest.</p>
           <p>⏰ <b>Reminders</b>: to eat a food or a meal every day, weekly on a day (or every 2, 3…
             weeks on it, counted from <i>Starting</i>), or monthly on a day of the month (a month
-            without that day uses its last one). A due reminder shows at the top of the Day tab's
-            Food card: <b>Log it</b> fills in the form for you, and once that food or meal is logged
+            without that day uses its last one). A reminder due today shows at the top of the Day tab's
+            Food card (past days show none): <b>Log it</b> fills in the form for you, and once that food or meal is logged
             that day (eaten out too), the reminder is gone until next time. A reminder for a meta
             food is ticked off by any of its foods; one for a food, also when it's part of a logged
             meal. A reminder goes when its food or meal is deleted.</p>

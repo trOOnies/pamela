@@ -1099,6 +1099,14 @@ class DayNote(BaseModel):
     text: str = ""
 
 
+class DayExcludedIn(_In):
+    excluded: bool = Field(description="Leave the day out of the statistics")
+
+
+class DayExcluded(BaseModel):
+    excluded: bool = False
+
+
 class LastWeight(BaseModel):
     day: dt.date
     weight_kg: float
@@ -1251,7 +1259,10 @@ class Day(BaseModel):
     )
     estimate_weight_kg: float = Field(description="Weight used for calorie estimates this day")
     targets: dict[str, int | None] = Field(description="Targets in force on this day")
-    reminders: list[Reminder] = Field([], description="The reminders due this day")
+    reminders: list[Reminder] = Field(
+        [], description="The reminders due this day: today only, none on any other day"
+    )
+    excluded: bool = Field(False, description="Left out of the statistics")
 
 
 _MICRO_SUM = "Sum of the entries with a value; null: none has one"
@@ -1271,6 +1282,7 @@ class HistoryDay(Macros):
     weight_kg: float | None = None
     body_fat_pct: float | None = None
     has_note: bool = False
+    excluded: bool = Field(False, description="Left out of the statistics")
     ailments: list[str] = Field(default_factory=list)
     b12_ug: float | None = Field(None, description=_MICRO_SUM)
     vit_d_ug: float | None = Field(None, description=_MICRO_SUM)
