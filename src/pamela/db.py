@@ -790,6 +790,20 @@ MIGRATIONS: list[str] = [
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     """,
+    # 39: a rock concert in Buenos Aires, in the pit, logged as the whole outing from
+    # joining the queue to the last song. Its MET is the time-weighted average of a
+    # typical night (Compendium-style values):
+    #   queueing outside, standing / sitting on the pavement  150 min × 1.8
+    #   inside, waiting by the barrier for the opener          60 min × 2.3
+    #   opening band, jumping and pushing                      45 min × 5.0
+    #   changeover, standing packed in                         30 min × 2.3
+    #   main band, pogo / mosh in the pit                     120 min × 6.5
+    # = 1482 MET-min over 405 min (6¾ h) ≈ 3.7 MET. Steps: about 30 a minute on
+    # average (jumping in the pit counts on a phone or watch; queueing hardly does).
+    """
+    INSERT OR IGNORE INTO activity_types (name, category, met, distance, emoji, steps_per_min)
+    VALUES ('Concert going (Arg)', 'Other', 3.7, 0, '🤘', 30);
+    """,
 ]
 
 # Shown for an exercise type without an emoji of its own.

@@ -3643,11 +3643,29 @@ function renderStockBalance(n) {
 
 const CARTS_PAGE = 8;
 
-function renderCarts() {
+/** The carts the Carts search keeps: every word is in the store, the day, a food or another item. */
+function filteredCarts() {
   const carts = state.groceries.carts;
-  $("#carts-count").textContent = carts.length ? `(${carts.length})` : "";
-  if (!carts.length) {
+  const words = searchWords($("#carts-filter"));
+  if (!words.length) return carts;
+  return carts.filter((c) => {
+    const text = fold(
+      [c.store, c.bought_on, fmtDayWd(c.bought_on), ...c.items.map((it) => `${it.name} ${it.brand ?? ""}`), ...c.extras.map((x) => x.name)].join(" ")
+    );
+    return words.every((w) => text.includes(w));
+  });
+}
+
+function renderCarts() {
+  const all = state.groceries.carts;
+  const carts = filteredCarts();
+  $("#carts-count").textContent = !all.length ? "" : carts.length === all.length ? `(${all.length})` : `(${carts.length} of ${all.length})`;
+  if (!all.length) {
     $("#cart-list").innerHTML = `<p class="empty-note">No carts yet. Back from the shops? Add one with the form.</p>`;
+    return;
+  }
+  if (!carts.length) {
+    $("#cart-list").innerHTML = `<p class="empty-note">No cart matches “${esc($("#carts-filter").value.trim())}”.</p>`;
     return;
   }
   const shown = carts.slice(0, state.cartsShown);
@@ -4030,11 +4048,17 @@ async function deleteCart(id) {
 
 /** Scrolls to a cart in the list and flashes it. */
 function flashCart(id) {
-  const idx = state.groceries.carts.findIndex((c) => c.id === id);
+  let rerender = false;
+  if ($("#carts-filter").value && !filteredCarts().some((c) => c.id === id)) {
+    $("#carts-filter").value = ""; // the search hides it
+    rerender = true;
+  }
+  const idx = filteredCarts().findIndex((c) => c.id === id);
   if (idx >= state.cartsShown) {
     state.cartsShown = idx + 1;
-    renderCarts();
+    rerender = true;
   }
+  if (rerender) renderCarts();
   const el = document.getElementById(`cart-${id}`);
   if (!el) return;
   el.classList.remove("flash");
@@ -7092,6 +7116,10 @@ function wire() {
   $("#trip-discount").addEventListener("keydown", (e) => isEnter(e) && e.preventDefault());
   $("#cart-delete").addEventListener("click", () => deleteCart(state.editingCartId));
   $("#stock-filter").addEventListener("input", () => renderGroceries());
+  $("#carts-filter").addEventListener("input", () => {
+    state.cartsShown = CARTS_PAGE;
+    renderCarts();
+  });
   for (const r of $$('input[name="stock-sort"]')) r.addEventListener("change", () => renderGroceries());
   const onGroceriesClick = (e) => {
     const t = e.target.closest("[data-buy-again], [data-expire-lot], [data-copy-cart], [data-edit-cart], [data-del-cart], [data-undo-expired], [data-more-carts], [data-eat-stocked], [data-edit-stocked], [data-throw-stocked], [data-del-stocked], [data-undo-throw]");

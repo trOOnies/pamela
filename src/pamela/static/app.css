@@ -543,6 +543,7 @@ th[aria-sort] { color: var(--text); }
 .count { color: var(--text-3); font-weight: 400; font-size: .9rem; }
 #foods-filter { width: 240px; }
 #sm-filter { width: 200px; }
+#carts-filter { width: 200px; min-width: 0; }
 .foods-table tr.editing td, .at-table tr.editing td { background: var(--accent-2-soft); }
 
 /* --- meals view ------------------------------------------------- */

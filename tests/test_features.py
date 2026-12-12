@@ -769,3 +769,11 @@ def test_deleting_a_group_gives_back_its_stock(client):
     all_of_it = [items[0] | {"quantity": 500}]
     again = client.post("/api/entries/batch", json=batch | {"items": all_of_it})
     assert again.json()[0]["from_stock"] == 500
+
+
+def test_concert_going_activity_type(client) -> None:
+    types = {t["name"]: t for t in client.get("/api/activity-types").json()}
+    concert = types["Concert going (Arg)"]
+    assert concert["met"] == 3.7
+    assert concert["steps_per_min"] == 30
+    assert not concert["distance"]
