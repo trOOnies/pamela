@@ -88,6 +88,7 @@ from .schemas import (
     FridgeTakeOutIn,
     Groceries,
     HistoryDay,
+    IgnoreExpiryIn,
     Lot,
     Macros,
     PortionIn,
@@ -113,6 +114,8 @@ from .schemas import (
 from .tracking import (
     age_on,
     estimate_kcal,
+    expected_expiry,
+    is_expiring,
     scale_macros,
     scale_micros,
     steps_burn,
@@ -1335,6 +1338,65 @@ def _open_lots(conn: sqlite3.Connection, food_id: int, day: str) -> list[dict]:
              ORDER BY l.expires_on IS NULL, l.expires_on, c.bought_on, l.id""",
         (food_id, day, EPS),
     ).fetchall()
+
+
+def _expiry_warnings(conn: sqlite3.Connection, day: dt.date) -> dict[str, list[dict]]:
+    """Foods in stock close to their expiry date or past it, soonest first: those whose
+    date was entered ("known"), and those without one, by how long the food usually lasts
+    ("expected"). Each food once per kind. Like the reminders, today only; what was
+    ignored today is left out until tomorrow."""
+    out: dict[str, list[dict]] = {"known": [], "expected": []}
+    if day != dt.date.today():
+        return out
+    ignored = {
+        (r["lot_id"], r["kind"])
+        for r in conn.execute(
+            "SELECT lot_id, kind FROM ignored_expiries WHERE day = ?", (day.isoformat(),)
+        )
+    }
+    lots = conn.execute(
+        f"""SELECT l.id, l.food_id, l.bought_on, l.expires_on, f.name, f.brand,
+                   f.shelf_life_qty, f.shelf_life_unit
+            FROM ({_LOT_LEFT} GROUP BY l.id) l JOIN foods f ON f.id = l.food_id
+            WHERE l.remaining > ?
+              AND (l.expires_on IS NOT NULL OR f.shelf_life_qty IS NOT NULL)
+            ORDER BY l.id""",
+        (EPS,),
+    ).fetchall()
+    foods: dict[tuple[str, int], dict] = {}
+    for lot in lots:
+        bought = dt.date.fromisoformat(lot["bought_on"])
+        if lot["expires_on"]:
+            kind, expires = "known", dt.date.fromisoformat(lot["expires_on"])
+        else:
+            kind = "expected"
+            expires = expected_expiry(bought, lot["shelf_life_qty"], lot["shelf_life_unit"])
+        if (lot["id"], kind) in ignored or not is_expiring(bought, expires, day):
+            continue
+        food = foods.get((kind, lot["food_id"]))
+        if food is None:
+            food = {k: lot[k] for k in ("food_id", "name", "brand")}
+            food |= {"expires_on": expires, "lot_ids": []}
+            foods[kind, lot["food_id"]] = food
+            out[kind].append(food)
+        food["expires_on"] = min(food["expires_on"], expires)
+        food["lot_ids"].append(lot["id"])
+    for found in out.values():
+        found.sort(key=lambda f: (f["expires_on"], f["name"].casefold(), f["brand"].casefold()))
+    return out
+
+
+@router.post("/expiry-warnings/ignore", status_code=status.HTTP_204_NO_CONTENT)
+def ignore_expiry_warning(body: IgnoreExpiryIn, conn: Conn) -> Response:
+    """Ignore an expiry warning for the rest of today. It's about the items it named:
+    another one that gets close to its date today still shows up."""
+    # an item deleted meanwhile has nothing left to ignore
+    conn.executemany(
+        "INSERT OR REPLACE INTO ignored_expiries (lot_id, kind, day) "
+        "SELECT id, ?, ? FROM stock_lots WHERE id = ?",
+        [(body.kind, dt.date.today().isoformat(), lot_id) for lot_id in set(body.lot_ids)],
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # What takes food from Groceries: a logged entry (it's eaten) or an item of a stocked
@@ -2982,6 +3044,7 @@ def read_day(day: dt.date, conn: Conn, config: Config) -> dict:
         "estimate_weight_kg": weight,
         "targets": _targets_on(_target_periods(conn), iso),
         "reminders": _day_reminders(conn, day),
+        "expiry_warnings": _expiry_warnings(conn, day),
         "excluded": _is_excluded(conn, iso),
     }
 

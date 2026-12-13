@@ -804,6 +804,21 @@ MIGRATIONS: list[str] = [
     INSERT OR IGNORE INTO activity_types (name, category, met, distance, emoji, steps_per_min)
     VALUES ('Concert going (Arg)', 'Other', 3.7, 0, '🤘', 30);
     """,
+    # 40: how long a food usually lasts from the day it's bought (3 weeks, 6 months...),
+    # to expect an expiry date for what was bought without one; both columns or neither.
+    # And the expiry warnings ignored in the Day tab: an item of a cart stays out of that
+    # kind of warning for that day only.
+    """
+    ALTER TABLE foods ADD COLUMN shelf_life_qty INTEGER CHECK (shelf_life_qty > 0);
+    ALTER TABLE foods ADD COLUMN shelf_life_unit TEXT
+        CHECK (shelf_life_unit IN ('days', 'weeks', 'months', 'years'));
+    CREATE TABLE ignored_expiries (
+        lot_id  INTEGER NOT NULL REFERENCES stock_lots (id) ON DELETE CASCADE,
+        kind    TEXT    NOT NULL CHECK (kind IN ('known', 'expected')),
+        day     TEXT    NOT NULL,                       -- YYYY-MM-DD
+        PRIMARY KEY (lot_id, kind)
+    );
+    """,
 ]
 
 # Shown for an exercise type without an emoji of its own.

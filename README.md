@@ -59,10 +59,16 @@ being typed (a note, steps…), and asks first while a meal draft or a new cart 
   Activity types are grouped by category, recently used first.
   The top bar shows the weekday and the date (always `YYYY-MM-DD`); *Today* is highlighted
   and disabled on today, and future days can't be opened or logged (the API refuses them too).
+  On today, at most two warnings sit on top: a red one naming the foods in stock close to
+  (or past) the expiry date entered for them, and an orange one naming those expected to be,
+  when no date was entered, from how long the food usually lasts. Close means the last third
+  of the time between buying it and that date, or the last quarter from two weeks up.
+  *Ignore for today* hides a warning until the next day.
   Keys `[` / `]` move to the previous or next day. Left open past midnight, the Day tab moves
   on to the new day by itself (a day opened by its date stays where it is).
 - **Foods**: catalog of foods with macros per *N* units (e.g. per 100 g, per 1 slice),
-  optional serving and package sizes, and diet tags (vegetarian, vegan, kosher, lactose-free,
+  optional serving and package sizes, how long it usually lasts once bought (days, weeks,
+  months or years), and diet tags (vegetarian, vegan, kosher, lactose-free,
   peanut-free, TACC-free). Type or scan a barcode (EAN) and press *Look up*: it's searched in
   the catalog, then on [Open Food Facts](https://world.openfoodfacts.org) (only the barcode is
   sent), and the form is filled in for you to review. Foods are saved with their barcode.

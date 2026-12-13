@@ -60,6 +60,8 @@
   <main>
     <!-- Day ------------------------------------------------------------- -->
     <section id="view-day" class="view day-grid" hidden>
+      <section class="expired-alert can-ignore" id="day-expiry-known" aria-label="Close to their expiry date" hidden></section>
+      <section class="expired-alert expected can-ignore" id="day-expiry-expected" aria-label="Probably close to their expiry date" hidden></section>
       <div class="day-main">
         <aside class="card summary" id="summary" aria-label="Daily summary"></aside>
       </div>
@@ -337,6 +339,17 @@
             <span class="with-unit"><input type="number" name="serving_qty" min="0" step="any"><span class="unit form-unit">g</span></span></label>
           <label class="field not-meta"><span>Package size <small class="not-alc">(optional)</small></span>
             <span class="with-unit"><input type="number" name="package_qty" min="0" step="any"><span class="unit form-unit">g</span></span></label>
+          <div class="field span2" role="group" aria-labelledby="shelf-life-label">
+            <span id="shelf-life-label">Usually lasts, from the day it's bought <small>(optional)</small></span>
+            <span class="with-unit">
+              <input type="number" name="shelf_life_qty" min="1" max="999" step="1" inputmode="numeric" placeholder="unknown" aria-label="How long it lasts"
+                     title="From buying it to its expiry date. Used to warn you about what you bought without entering a date">
+              <select name="shelf_life_unit" aria-label="Days, weeks, months or years">
+                <option value="days" selected>days</option><option value="weeks">weeks</option>
+                <option value="months">months</option><option value="years">years</option>
+              </select>
+            </span>
+          </div>
           <p class="hint span2 only-alc" id="food-abv-hint" hidden></p>
           <p class="hint span2 unit-hint not-alc">Units: <b>u</b> is one piece of a pack (an egg from a carton),
             <b>whole</b> one whole item (an apple). Any other unit works too.</p>
@@ -910,6 +923,14 @@
             the form when it's due today (a past day shows none, whether it was met or not).
             <b>Log it</b> fills in the form; once it's logged that day, the reminder goes away
             until next time.</p>
+          <p>⚠️ <b>About to expire.</b> On today, a <span class="exp-demo past">red</span> warning on top
+            names the foods in stock close to the expiry date you entered, or past it. An
+            <span class="exp-demo expected">orange</span> one names those that are <i>probably</i> close: you
+            entered no date, so it goes by how long the food <b>usually lasts</b> (set in Food items).
+            Close means the last third of the time between buying it and that date, or the last
+            quarter if that's two weeks or more. Click a name to see it in Stock. <b>Ignore for
+            today</b> hides a warning until tomorrow; it's back every day until the food is eaten or
+            taken out.</p>
           <p>🆕 Not in your foods yet? Pick <i>Create</i> (or <i>Look up barcode</i>) at the end of
             the list, and the Food items tab opens with it filled in.</p>
           <p>🍽️ <b>Eaten out?</b> At a restaurant or at a friend's, the food didn't come from home.
@@ -1100,6 +1121,9 @@
           <p>✍️ The <b>Brand</b> field suggests brands you've already used.</p>
           <p>📏 <b>Units</b>: besides <b>g</b> and <b>ml</b>, use <b>u</b> for one piece of a pack
             (one egg of a carton, one cookie) and <b>whole</b> for one whole item (an apple).</p>
+          <p>⏳ <b>Usually lasts</b> (optional): the time from the day you buy it to its expiry date, in
+            days, weeks, months or years. When you buy it without entering a date, Pamela uses it to
+            warn you in the Day tab that it's probably about to expire.</p>
           <p>🗂️ <b>Groups</b>: give each food one group (Fruits, Cookies, Drinks…). Your list has one
             table per group, with foods without one last; the menu above it shows a single group.</p>
           <p>✅ After saving, the name of the food shows next to the form's title: click it to jump to

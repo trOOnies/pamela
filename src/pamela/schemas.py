@@ -244,6 +244,9 @@ class DietTags(BaseModel):
     tacc_free: bool = False
 
 
+ShelfLifeUnit = Literal["days", "weeks", "months", "years"]
+
+
 class FoodIn(DietTags, _In):
     name: str = Field(min_length=1, max_length=200)
     brand: str = Field("", max_length=200)
@@ -268,6 +271,13 @@ class FoodIn(DietTags, _In):
     )
     serving_qty: float | None = Field(None, gt=0, description="One serving, in `unit`")
     package_qty: float | None = Field(None, gt=0, description="Whole package, in `unit`")
+    shelf_life_qty: int | None = Field(
+        None,
+        ge=1,
+        le=999,
+        description="How long it usually lasts from the day it's bought, in shelf_life_unit",
+    )
+    shelf_life_unit: ShelfLifeUnit | None = None
     food_group: FoodGroup | Literal[""] = Field("", description="'' = no group")
     abv_pct: float | None = Field(
         None, ge=0, le=100, description="% alcohol by volume; alcoholic drinks only"
@@ -283,6 +293,14 @@ class FoodIn(DietTags, _In):
         if v is None or not v.strip():
             return None
         return normalize_ean(v)
+
+    @model_validator(mode="after")
+    def _shelf_life(self) -> FoodIn:
+        if self.shelf_life_qty is None:
+            self.shelf_life_unit = None
+        elif self.shelf_life_unit is None:
+            raise ValueError("say if it lasts days, weeks, months or years")
+        return self
 
     @model_validator(mode="after")
     def _meta(self) -> FoodIn:
@@ -330,6 +348,8 @@ class Food(Macros, DietTags):
     unit: str
     serving_qty: float | None = None
     package_qty: float | None = None
+    shelf_life_qty: int | None = Field(None, description="How long it lasts once bought")
+    shelf_life_unit: ShelfLifeUnit | None = None
     food_group: str = ""
     abv_pct: float | None = None
     b12_ug: float | None = Field(None, description="Vitamin B12 (µg) per basis_qty; null = unknown")
@@ -1244,6 +1264,34 @@ class StepsBurn(BaseModel):
     kcal: float = 0
 
 
+# 'known' = its expiry date was entered; 'expected' = worked out from how long the food lasts
+ExpiryKind = Literal["known", "expected"]
+
+
+class ExpiringFood(BaseModel):
+    """A food in stock close to its expiry date, or past it."""
+
+    food_id: int
+    name: str
+    brand: str
+    expires_on: dt.date = Field(description="The earliest among its lots in this warning")
+    lot_ids: list[int] = Field(description="The cart items the warning is about")
+
+
+class ExpiryWarnings(BaseModel):
+    known: list[ExpiringFood] = Field([], description="Their expiry date was entered")
+    expected: list[ExpiringFood] = Field(
+        [], description="No date entered: expected from how long the food lasts once bought"
+    )
+
+
+class IgnoreExpiryIn(_In):
+    """Leave these cart items out of a warning until tomorrow."""
+
+    kind: ExpiryKind
+    lot_ids: list[int] = Field(min_length=1, max_length=5000)
+
+
 class Day(BaseModel):
     day: dt.date
     entries: list[Entry]
@@ -1261,6 +1309,10 @@ class Day(BaseModel):
     targets: dict[str, int | None] = Field(description="Targets in force on this day")
     reminders: list[Reminder] = Field(
         [], description="The reminders due this day: today only, none on any other day"
+    )
+    expiry_warnings: ExpiryWarnings = Field(
+        default_factory=ExpiryWarnings,
+        description="Foods in stock about to expire and not ignored today: today only",
     )
     excluded: bool = Field(False, description="Left out of the statistics")
 

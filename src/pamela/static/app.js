@@ -1031,6 +1031,7 @@ async function loadDay() {
     renderDraft();
     renderEat();
     renderDayReminders();
+    renderExpiryWarnings();
   } catch (err) {
     showError(err);
   }
@@ -2972,6 +2973,12 @@ function fillFromMeta() {
       if (el[t.key].checked !== (prev[t.key] ?? el[t.key].defaultChecked)) continue;
       el[t.key].checked = fill[t.key] = !!m[t.key];
     }
+    // how long it lasts: the number and its unit go together
+    const life = `${el.shelf_life_qty.value} ${el.shelf_life_unit.value}`;
+    if (!el.shelf_life_qty.value || life === prev.shelf_life) {
+      setShelfLife(m);
+      fill.shelf_life = `${el.shelf_life_qty.value} ${el.shelf_life_unit.value}`;
+    }
     state.metaFill = fill;
   }
   updateMetaLock();
@@ -3091,11 +3098,18 @@ function resetFoodForm() {
   renderFoods();
 }
 
+function setShelfLife(f) {
+  const el = $("#food-form").elements;
+  el.shelf_life_qty.value = f.shelf_life_qty ?? "";
+  el.shelf_life_unit.value = f.shelf_life_unit ?? "days";
+}
+
 /** Puts a food (or a barcode lookup draft) into the form. */
 function fillFoodForm(f) {
   const el = $("#food-form").elements;
   fillMetaSelect();
   for (const k of FOOD_FIELDS) el[k].value = f[k] ?? "";
+  setShelfLife(f);
   el.is_meta.checked = !!f.is_meta;
   for (const t of state.vocab.diet_tags) el[t.key].checked = !!f[t.key];
   state.metaFill = null;
@@ -3252,6 +3266,8 @@ async function submitFood(ev) {
     kcal: num(v.kcal), // empty = not known yet, unlike 0
     serving_qty: num(v.serving_qty) || null,
     package_qty: num(v.package_qty) || null,
+    shelf_life_qty: num(v.shelf_life_qty) || null,
+    shelf_life_unit: num(v.shelf_life_qty) ? v.shelf_life_unit : null,
     food_group: form.elements.food_group.value,
     is_meta: form.elements.is_meta.checked,
     meta_id: num(v.meta_id) || null,
@@ -4825,6 +4841,51 @@ function renderExpiredAlert(el, foods) {
     `. <small>Click one to see it in Stock: take out what went off with <b>Take out</b>, or fix the date in its cart.</small>`;
 }
 
+/** The Day tab's two warnings, today only: foods in stock close to the expiry date
+ * entered for them (red), and those probably close to it, going by how long they
+ * usually last (orange). Each names all its foods. */
+function renderExpiryWarnings() {
+  const w = state.dayData?.expiry_warnings ?? {};
+  const when = (iso) => {
+    const d = daysBetween(todayISO(), iso);
+    return d < 0 ? `${-d} d ago` : d === 0 ? "today" : d === 1 ? "tomorrow" : `in ${d} d`;
+  };
+  for (const kind of ["known", "expected"]) {
+    const foods = w[kind] ?? [];
+    const el = $(`#day-expiry-${kind}`);
+    el.hidden = !foods.length;
+    if (!foods.length) {
+      el.innerHTML = "";
+      continue;
+    }
+    const n = foods.length;
+    const known = kind === "known";
+    const past = foods.filter((f) => f.expires_on < todayISO()).length;
+    const its = n === 1 ? "its expiry date" : "their expiry dates";
+    const close = past === n ? "past" : past ? "close to or past" : "close to";
+    const title = known
+      ? `${n === 1 ? "1 food is" : `${n} foods are`} ${close} ${its}:`
+      : `${n === 1 ? "1 food is" : `${n} foods are`} probably ${close} ${its}:`;
+    const names = foods.map((f) =>
+      `<button type="button" class="link-btn" data-goto-stock="${f.food_id}" title="${known ? "Expires" : "Expected to expire"} ${f.expires_on}. Open it in Stock">${esc(f.name)}</button>${f.brand ? ` <span class="brand-tag">${esc(f.brand)}</span>` : ""} <small>(${known ? "" : "≈ "}${when(f.expires_on)})</small>`
+    );
+    el.innerHTML = `<p>${known ? "⚠️" : "⏳"} <b>${title}</b> ${names.join(", ")}.${known ? "" : ` <small>No date was entered: this goes by how long ${n === 1 ? "it usually lasts" : "they usually last"}.</small>`}</p>
+      <button type="button" class="btn" data-ignore-expiry="${kind}" title="Hide it until tomorrow">Ignore for today</button>`;
+  }
+}
+
+async function ignoreExpiryWarning(kind) {
+  const foods = state.dayData?.expiry_warnings?.[kind] ?? [];
+  if (!foods.length) return;
+  try {
+    await api("POST", "/expiry-warnings/ignore", { kind, lot_ids: foods.flatMap((f) => f.lot_ids) });
+    toast("Ignored until tomorrow");
+    await loadDay();
+  } catch (err) {
+    showError(err);
+  }
+}
+
 /** Shows a food's row in In stock, opening the Stock tab first when needed. */
 function gotoStock(foodId) {
   state.focusFood = foodId;
@@ -4905,6 +4966,10 @@ function wireFridge() {
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-goto-stock]");
     if (t) gotoStock(Number(t.dataset.gotoStock));
+  });
+  $("#view-day").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-ignore-expiry]");
+    if (t) ignoreExpiryWarning(t.dataset.ignoreExpiry);
   });
 
   $("#move-form").addEventListener("submit", submitMove);

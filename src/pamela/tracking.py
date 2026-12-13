@@ -2,10 +2,28 @@
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 from collections.abc import Mapping
 
 from .schemas import MACRO_FIELDS, MICRO_FIELDS
+
+
+def expected_expiry(bought_on: dt.date, qty: int, unit: str) -> dt.date:
+    """The day a food bought on ``bought_on`` should expire, if it lasts ``qty`` days,
+    weeks, months or years. Calendar months: one from January 31st is the end of February."""
+    if unit in ("days", "weeks"):
+        return bought_on + dt.timedelta(days=qty * (7 if unit == "weeks" else 1))
+    months = bought_on.year * 12 + bought_on.month - 1 + qty * (12 if unit == "years" else 1)
+    year, month = months // 12, months % 12 + 1
+    return dt.date(year, month, min(bought_on.day, calendar.monthrange(year, month)[1]))
+
+
+def is_expiring(bought_on: dt.date, expires_on: dt.date, today: dt.date) -> bool:
+    """Whether it's close to its expiry date, or past it: in the last third of the time
+    between buying it and that date when that's under two weeks, else in the last quarter."""
+    period = (expires_on - bought_on).days
+    return (expires_on - today).days * (3 if period < 14 else 4) <= period
 
 
 def scale_macros(food: Mapping[str, float | None], quantity: float) -> dict[str, float]:

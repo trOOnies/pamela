@@ -21,6 +21,7 @@
   --accent-2-soft: light-dark(#fbf3c8, #332d12);
   --danger: light-dark(#c0392b, #e66767);
   --warn: light-dark(#b26a00, #e0a030);
+  --orange: light-dark(#b34d00, #f0883e);
   --done: light-dark(#e3b100, #f2c94c);      /* a fridge sector with every item ticked */
   --fav: light-dark(#d6336c, #f06595);      /* the favorite heart */
   --track: light-dark(#d8e5ca, #263321);
@@ -993,6 +994,7 @@ body:not([data-view="day"]) .daynav { visibility: hidden; }
 .exp.past, .exp.past small { color: var(--danger); font-weight: 600; }
 .exp-demo.soon { color: var(--warn); font-weight: 600; }
 .exp-demo.past { color: var(--danger); font-weight: 600; }
+.exp-demo.expected { color: var(--orange); font-weight: 600; }
 .expire-btn { font-size: .8rem; }
 .expire-btn:hover { color: var(--danger); }
 .stock-table .add-to, .ranout-list .add-to { font-size: .8rem; color: var(--accent); white-space: nowrap; }
@@ -1180,6 +1182,15 @@ body:not([data-view="day"]) .daynav { visibility: hidden; }
 .expired-alert b { color: var(--danger); }
 .expired-alert .link-btn { color: var(--danger); font-weight: 600; text-decoration: underline; }
 .expired-alert small { color: var(--text-2); }
+/* in the Day tab: what's close to its date (red), or expected to be (orange) */
+.expired-alert.expected {
+  border-color: color-mix(in srgb, var(--orange) 55%, var(--border));
+  background: color-mix(in srgb, var(--orange) 10%, var(--surface));
+}
+.expired-alert.expected b, .expired-alert.expected .link-btn { color: var(--orange); }
+.expired-alert.can-ignore:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.expired-alert.can-ignore > p { flex: 1 1 20em; min-width: 0; margin: 0; }
+.day-grid > .expired-alert { grid-column: 1 / -1; }
 .stock-table tr.flash td { animation: row-flash 1.8s ease-out; }
 @media (prefers-reduced-motion: reduce) { .stock-table tr.flash td { animation-duration: .01s; } }
 
