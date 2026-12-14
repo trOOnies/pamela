@@ -105,6 +105,10 @@
               <span class="unit" id="entry-unit">g</span>
             </span>
           </label>
+          <label class="catalog-only field num qty-alt" hidden><span>Servings <small id="entry-servings-size"></small></span>
+            <input type="number" id="entry-servings" min="0" step="any" inputmode="decimal"></label>
+          <label class="catalog-only field num qty-alt" hidden><span>Packs <small id="entry-packs-size"></small></span>
+            <input type="number" id="entry-packs" min="0" step="any" inputmode="decimal"></label>
 
           <label class="quick-only field grow"><span>Name</span>
             <input type="text" name="name" id="quick-name" maxlength="200" placeholder="e.g. Coffee with milk"></label>
@@ -135,7 +139,11 @@
             </div>
             <span class="draft-place-note" id="draft-place-note"></span>
           </div>
-          <div class="chips draft-servings" id="draft-servings" role="group" aria-label="Servings: scales every food in the draft"></div>
+          <div class="draft-scale">
+            <label class="field num" title="Every food in the draft at that many times the meal's amounts (2 = double the recipe). Change a food by hand and that's the new mix: scaling it again keeps it."><span>× the meal</span>
+              <input type="number" id="draft-times" min="0" step="any" inputmode="decimal" aria-label="Servings: how many times the meal, scales every food in the draft"></label>
+            <div class="chips draft-servings" id="draft-servings" role="group" aria-label="Servings: scales every food in the draft"></div>
+          </div>
           <div class="table-wrap">
             <table class="draft-table">
               <thead><tr><th>Food</th><th class="n">Amount</th><th class="n">kcal</th><th class="n">P</th><th class="n">C</th><th class="n">F</th><th class="n">Fib</th><th class="act"><span class="sr">Actions</span></th></tr></thead>
@@ -927,8 +935,10 @@
             <li>Start typing the food's name, brand or barcode, then choose it with <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd>.</li>
             <li>Type how much you had and press <kbd>Enter</kbd>. The line under the form shows what you're adding.</li>
           </ol>
-          <p>🥄 Had only part of it? If the food has a serving or package size, tap
-            <i>1 serving</i>, <i>⅙ pack</i>, <i>⅓ pack</i>, <i>½ pack</i> and so on. You can always type any amount.
+          <p>🥄 Had only part of it? If the food has a serving or package size, next to the amount
+            there's <b>Servings</b> and <b>Packs</b> too: type in any of them (<i>1.5</i> servings,
+            <i>0.4</i> packs) and the others follow. Or tap <i>1 serving</i>, <i>⅙ pack</i>,
+            <i>½ pack</i> and so on.
             Finished it? <i>🛒 All that's left</i> fills in exactly what's left of it in your stock.</p>
           <p>⚠️ <b>More than you have?</b> If the amount is more than what's left of the food in your
             stock, the line under the form turns amber, and logging it asks first. You can still log it
@@ -963,9 +973,11 @@
           <p>Switch to <b>Meal</b> and pick one. Its foods show up as a <i>draft</i>:
             change amounts, remove things, add extras. Nothing is logged until you press <b>Log</b>,
             and the meal itself stays exactly as it was.</p>
-          <p>½ <b>Servings.</b> The meal is one serving. The chips above its foods (<i>¼</i>,
-            <i>½</i>, <i>1½</i>, <i>2</i>…) scale every food in the draft at once, with the calories
-            each would come to. Amounts you changed by hand keep their change: they're scaled too.</p>
+          <p>½ <b>Servings.</b> The meal is one serving. <b>× the meal</b> above its foods takes any
+            number (<i>2.5</i> makes two and a half times the recipe) and the chips (<i>¼</i>,
+            <i>½</i>, <i>1½</i>, <i>2</i>…) are the usual ones, with the calories each would come to:
+            both scale every food in the draft at once. Change a food by hand and that's the new mix
+            (the box then says <i>mixed</i>); scaling again keeps your change, scaled too.</p>
           <p>Once logged, it shows in the log as one group: its name (with the food group of the food giving most
             of its calories, and 🍽️ <i>out</i> when eaten out), how many foods, and their
             totals, with its foods under it. <b>▾</b> folds them away, and <b>✕</b> on the group

@@ -564,6 +564,10 @@ th[aria-sort] { color: var(--text); }
 .place-picks .seg { flex-wrap: wrap; }
 .sm-place { font-size: .78rem; font-weight: 400; color: var(--text-2); white-space: nowrap; cursor: help; margin-left: 6px; }
 .draft-servings { margin-bottom: 8px; }
+.draft-scale { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 12px; margin-bottom: 8px; }
+.draft-scale .draft-servings { margin-bottom: 0; flex: 1 1 300px; }
+.qty-alt[hidden] { display: none; }
+.qty-alt small { color: var(--text-2); font-weight: 400; }
 .draft-place { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 8px; }
 .draft-place-note { color: var(--text-2); font-size: .85rem; }
 .draft-place.undecided .seg { border-color: var(--warn); }

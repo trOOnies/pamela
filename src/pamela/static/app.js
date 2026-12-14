@@ -1808,8 +1808,16 @@ function draftBases() {
 function renderDraftServings() {
   const d = state.draft;
   const box = $("#draft-servings");
-  if (!d || !d.items.length) return box.replaceChildren();
+  const times = $("#draft-times");
+  if (!d || !d.items.length) {
+    times.value = "";
+    return box.replaceChildren();
+  }
   const exact = d.items.every((it) => atServings(it, d));
+  // the box says how many times the meal the draft is; blank once a food's changed by hand
+  // (the mix is then another), until it's scaled again. Not rewritten while typed in.
+  if (document.activeElement !== times) times.value = exact ? Number(d.servings.toPrecision(4)) : "";
+  times.placeholder = exact ? "" : "mixed";
   const base = (it) => (exact ? it.base : it.quantity / d.servings);
   box.innerHTML = SERVINGS.map(([f, label]) => {
     const kcal = d.items.reduce((a, it) => a + (it.per?.kcal ?? 0) * base(it) * f, 0);
@@ -1823,8 +1831,7 @@ function renderDraftServings() {
 function draftServingsLabel() {
   const d = state.draft;
   if (!d || Math.abs(d.servings - 1) < 1e-9 || !d.items.every((it) => atServings(it, d))) return "";
-  const label = SERVINGS.find(([f]) => Math.abs(f - d.servings) < 1e-9)?.[1] ?? fmt(d.servings);
-  return d.servings < 1 ? `${label} serving` : `${label} servings`;
+  return servingsText(d.servings);
 }
 
 /** Scales the whole draft to ``f`` servings of the meal. */
@@ -1870,10 +1877,39 @@ function portionOptions(f) {
   return o.map(([label, q]) => [label, Math.round(q * 100) / 100]);
 }
 
-function updatePreview() {
+/** The amount's other boxes: servings and packs, for a food with those sizes. Each says
+ * the same amount another way; ``typed`` (the one being typed in) is left as it is. */
+function syncEntryAlts(typed) {
+  const f = state.selectedFood;
+  const qty = num($("#entry-qty").value);
+  for (const [key, size, label] of [["servings", f?.serving_qty, "serving"], ["packs", f?.package_qty, "pack"]]) {
+    const box = $(`#entry-${key}`);
+    box.closest(".qty-alt").hidden = !(size > 0);
+    if (!(size > 0)) {
+      box.value = "";
+      continue;
+    }
+    $(`#entry-${key}-size`).textContent = `of ${fmtQty(size)} ${f.unit}`;
+    box.title = `1 ${label} is ${fmtQty(size)} ${f.unit}`;
+    if (typed !== key) box.value = qty == null ? "" : Math.round((qty / size) * 100) / 100;
+  }
+}
+
+/** Typing servings or packs: the amount in the food's unit follows (and the other box). */
+function onEntryAlt(key) {
+  const f = state.selectedFood;
+  const size = key === "servings" ? f?.serving_qty : f?.package_qty;
+  if (!(size > 0)) return;
+  const v = num($(`#entry-${key}`).value);
+  $("#entry-qty").value = v == null ? "" : Math.round(v * size * 100) / 100;
+  updatePreview(key);
+}
+
+function updatePreview(typed) {
   const f = state.selectedFood;
   const qty = num($("#entry-qty").value);
   $("#entry-unit").textContent = f ? f.unit : "g";
+  syncEntryAlts(typed);
   const chips = $("#portion-chips");
   if (!f) {
     $("#entry-preview").textContent = "";
@@ -2191,13 +2227,13 @@ async function editMealLog(id) {
     }
     return it;
   });
-  // logged at a number of servings of the meal as it is: the chips show it
+  // logged at a number of servings of the meal as it is: the chips and the box show it
   let servings = 1;
   const same = sm && sm.items.length === items.length && sm.items.every((x, i) => x.food_id === items[i].food_id || x.food_id === items[i].pick?.id);
   const ratio = same ? items[0].quantity / sm.items[0].quantity : null;
-  const chip = same && SERVINGS.find(([f]) => Math.abs(f - ratio) < 1e-6);
-  if (chip && items.every((it, i) => Math.abs(it.quantity - servingQty({ base: sm.items[i].quantity }, chip[0])) < 1e-6)) {
-    servings = chip[0];
+  const r = same && ratio > 0 ? SERVINGS.find(([f]) => Math.abs(f - ratio) < 1e-6)?.[0] ?? Number(ratio.toPrecision(4)) : null;
+  if (r && items.every((it, i) => Math.abs(it.quantity - servingQty({ base: sm.items[i].quantity }, r)) < 1e-6)) {
+    servings = r;
     items.forEach((it, i) => (it.base = sm.items[i].quantity));
   } else {
     for (const it of items) it.base = it.quantity;
@@ -6750,7 +6786,9 @@ function wire() {
   });
   $("#entry-form").addEventListener("submit", submitEntry);
   $("#edit-cancel").addEventListener("click", cancelEdit);
-  $("#entry-qty").addEventListener("input", updatePreview);
+  $("#entry-qty").addEventListener("input", () => updatePreview("qty"));
+  $("#entry-servings").addEventListener("input", () => onEntryAlt("servings"));
+  $("#entry-packs").addEventListener("input", () => onEntryAlt("packs"));
   $("#entry-meal").addEventListener("change", () => {
     updateDraftCommit();
     updateEatCommit();
@@ -6847,6 +6885,15 @@ function wire() {
   $("#draft-servings").addEventListener("click", (e) => {
     const chip = e.target.closest("[data-servings]");
     if (chip) scaleDraft(Number(chip.dataset.servings));
+  });
+  // any number of times the meal: every food scales, the box keeps what's typed
+  $("#draft-times").addEventListener("input", (e) => {
+    const f = num(e.target.value);
+    if (f > 0) scaleDraft(f);
+  });
+  $("#draft-times").addEventListener("change", renderDraftServings);
+  $("#draft-times").addEventListener("keydown", (e) => {
+    if (isEnter(e)) e.preventDefault();
   });
   $("#draft-discard").addEventListener("click", discardDraft);
   $("#draft-commit").addEventListener("click", commitDraft);
