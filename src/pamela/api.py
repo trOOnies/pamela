@@ -3233,7 +3233,7 @@ def export_food_log(conn: Conn, config: Config) -> Response:
     rows = conn.execute(
         """SELECT e.day, e.meal, e.name, COALESCE(f.brand, '') AS brand, e.quantity, e.unit,
                   e.kcal, e.protein_g, e.carbs_g, e.fat_g, e.fiber_g,
-                  e.b12_ug, e.vit_d_ug, e.caffeine_mg, e.eaten_out,
+                  e.b12_ug, e.vit_d_ug, e.caffeine_mg, e.sodium_mg, e.eaten_out,
                   COALESCE(ml.name, '') AS logged_in,
                   COALESCE((SELECT SUM(quantity) FROM stock_uses WHERE entry_id = e.id), 0)
                   AS from_stock

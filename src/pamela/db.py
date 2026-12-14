@@ -819,6 +819,36 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (lot_id, kind)
     );
     """,
+    # 41: sodium (mg) per basis_qty of the food, like caffeine: NULL until it's entered,
+    # and per log entry, from its food (entries already logged get it from their food).
+    # Its target is a most-per-day: 2000 mg, the WHO's limit for adults (5 g of salt),
+    # whatever the weight or age; one already set keeps its value.
+    """
+    ALTER TABLE foods ADD COLUMN sodium_mg REAL CHECK (sodium_mg >= 0);
+    ALTER TABLE food_entries ADD COLUMN sodium_mg REAL;
+    UPDATE food_entries SET
+        sodium_mg = (SELECT f.sodium_mg * food_entries.quantity / f.basis_qty
+                       FROM foods f WHERE f.id = food_entries.food_id)
+     WHERE food_id IS NOT NULL AND quantity IS NOT NULL;
+    INSERT INTO target_periods (key, start_day, value)
+    SELECT 'sodium_mg', NULL, 2000
+     WHERE NOT EXISTS (SELECT 1 FROM target_periods WHERE key = 'sodium_mg');
+    """,
+    # 42: a night at a club (boliche) in Argentina, logged from walking in (~2 am) to
+    # walking out (~6:30 am): the queue outside isn't part of it. Someone who dances most
+    # of the night and walks around a fair bit. Its MET is the time-weighted average of
+    # a typical night (Compendium-style values):
+    #   dancing hard on the floor (reggaeton, cumbia, electronic)  120 min × 7.0
+    #   dancing lighter, moving with the crowd                      60 min × 4.5
+    #   walking around: bar, toilets, between rooms, stairs         40 min × 3.0
+    #   standing at the bar, talking, queueing for drinks           50 min × 1.8
+    # = 1320 MET-min over 270 min (4½ h) ≈ 4.9 MET. Steps: about 55 a minute on average
+    # (~80 dancing hard or walking, ~40 dancing lighter, hardly any standing), which
+    # makes the 15,000 or so a phone or watch counts on such a night.
+    """
+    INSERT OR IGNORE INTO activity_types (name, category, met, distance, emoji, steps_per_min)
+    VALUES ('Going to the Club', 'Other', 4.9, 0, '🪩', 55);
+    """,
 ]
 
 # Shown for an exercise type without an emoji of its own.
@@ -988,7 +1018,8 @@ MICRO_TARGETS_SET = "micro_targets_set"
 
 
 def set_micro_targets(conn: sqlite3.Connection, weight_kg: float) -> bool:
-    """One-time starting values for the vitamin B12, vitamin D and caffeine targets,
+    """One-time starting values for the vitamin B12, vitamin D and caffeine targets
+    (sodium's is a fixed 2000 mg, set by migration 41),
     for the user's body weight and age, if their date of birth is in the profile (see
     ``tracking.micro_targets``), as a single value for all history. A target that
     already has a value keeps it. Returns False when this had already happened."""

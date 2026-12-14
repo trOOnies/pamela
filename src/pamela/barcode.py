@@ -136,6 +136,11 @@ def product_to_draft(code: str, product: dict[str, Any]) -> dict[str, Any]:
         v = None if alcoholic else _num(n.get(f"{key}{per}"))
         return None if v is None else round(v * scale, 2)
 
+    # Sodium, or failing that from salt: salt is sodium chloride, 2.5 g of it per g of sodium.
+    sodium_mg = micro("sodium", 1e3)
+    if sodium_mg is None and (salt_mg := micro("salt", 1e3)) is not None:
+        sodium_mg = round(salt_mg / 2.5, 2)
+
     return {
         "ean": code,
         "name": (product.get("product_name") or product.get("generic_name") or "").strip(),
@@ -150,6 +155,7 @@ def product_to_draft(code: str, product: dict[str, Any]) -> dict[str, Any]:
         "b12_ug": micro("vitamin-b12", 1e6),
         "vit_d_ug": micro("vitamin-d", 1e6),
         "caffeine_mg": micro("caffeine", 1e3),
+        "sodium_mg": sodium_mg,
         "serving_qty": serving,
         "package_qty": _num(product.get("product_quantity")) or None,
         "food_group": "alcoholic" if alcoholic else "",

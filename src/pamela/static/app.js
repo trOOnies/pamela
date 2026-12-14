@@ -12,18 +12,22 @@ const MACROS = [
   { key: "fat_g", label: "Fat", short: "F", color: "var(--c-fat)" },
   { key: "fiber_g", label: "Fiber", short: "Fib", color: "var(--c-fiber)" },
 ];
-// Optional values kept on foods only (not added up in days): empty = not known yet.
+// Optional values on foods, carried by the entries and added up per day in History:
+// empty = not known yet.
 const MICROS = [
   { key: "b12_ug", label: "Vitamin B12", short: "B12", unit: "µg" },
   { key: "vit_d_ug", label: "Vitamin D", short: "D", unit: "µg" },
   { key: "caffeine_mg", label: "Caffeine", short: "Caf", unit: "mg" },
+  { key: "sodium_mg", label: "Sodium", short: "Na", unit: "mg" },
 ];
+// Of those, the ones whose target is a most-per-day.
+const LIMIT_MICROS = new Set(["caffeine_mg", "sodium_mg"]);
 const MOOD_EMOJI = { 1: "😣", 2: "🙁", 3: "😐", 4: "🙂", 5: "😄" };
 const FEELING_GROUP_EMOJI = { Content: "😊", Driven: "⚡", Tense: "😬", Down: "🌧️", Drained: "🪫" };
 const AILMENT_GROUP_EMOJI = { Food: "🤢", Activity: "🦵", Climate: "🌡️" };
 // Meals named like the usual ones get an emoji (names come from info/config.toml).
 const MEAL_EMOJI = { breakfast: "🌅", lunch: "☀️", dinner: "🌙", supper: "🌙", snack: "🍪", snacks: "🍪", brunch: "🥐" };
-const TARGET_EMOJI = { kcal: "🔥", protein_g: "💪", carbs_g: "🍞", fat_g: "🥑", fiber_g: "🌾", steps: "👟", sleep_h: "😴", b12_ug: "💊", vit_d_ug: "☀️", caffeine_mg: "☕" };
+const TARGET_EMOJI = { kcal: "🔥", protein_g: "💪", carbs_g: "🍞", fat_g: "🥑", fiber_g: "🌾", steps: "👟", sleep_h: "😴", b12_ug: "💊", vit_d_ug: "☀️", caffeine_mg: "☕", sodium_mg: "🧂" };
 const COPY = `<svg class="ico" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 4.5V4a1.5 1.5 0 0 0-1.5-1.5h-7A1.5 1.5 0 0 0 3 4v7a1.5 1.5 0 0 0 1.5 1.5H5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 const HEART = `<svg class="ico" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 16.8s-6.6-4-6.6-8.7A3.7 3.7 0 0 1 10 5.9a3.7 3.7 0 0 1 6.6 2.2c0 4.7-6.6 8.7-6.6 8.7z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 /** The heart that makes a food or a meal a favorite, and takes it off again. */
@@ -73,6 +77,7 @@ const state = {
   hideTags: prefGet("pamela-hide-tags") === "1",
   weightUnit: ["bmi", "fat"].includes(prefGet("pamela-weight-unit")) ? prefGet("pamela-weight-unit") : "kg",
   vitamin: prefGet("pamela-vitamin") === "vit_d_ug" ? "vit_d_ug" : "b12_ug", // History's vitamins chart
+  limitMicro: prefGet("pamela-limit-micro") === "sodium_mg" ? "sodium_mg" : "caffeine_mg", // ... and caffeine / sodium
   bodyRefs: null, // GET /body-references
   historyDays: null,
   editingFoodId: null,
@@ -5943,7 +5948,7 @@ function renderHistory(days, baseline) {
   };
   // A gauge fills the tile up to value / target, and turns amber when an
   // overshoot counts (kcal, protein: more than 10% over).
-  // A limit (caffeine) turns amber as soon as it's passed.
+  // A limit (caffeine, sodium) turns amber as soon as it's passed.
   const gauge = (value, target, overshoot = false, limit = false) =>
     value != null && target ? { pct: value / target, overshoot: (overshoot && value > target * 1.1) || (limit && value > target) } : null;
   const sleepAvgH = sleepAvg != null ? sleepAvg / 60 : null;
@@ -5966,10 +5971,10 @@ function renderHistory(days, baseline) {
     ...MICROS.map((mi) => {
       const known = withKey(mi.key, logged.filter((d) => d.day !== today));
       const v = avg(mi.key, known);
-      const limit = mi.key === "caffeine_mg";
+      const limit = LIMIT_MICROS.has(mi.key);
       const tgt = t[mi.key];
       const over = known.length ? ` · ${known.length} day${known.length === 1 ? "" : "s"}` : "";
-      return { k: `Avg ${limit ? "caffeine" : mi.label.replace("Vitamin", "vitamin")}`, v: v != null ? `${fmt(v, v < 10 ? 1 : 0)} ${mi.unit}` : "–", s: `${tgt ? `${limit ? "max" : "of"} ${fmt(tgt)} ${mi.unit}` : ""}${over}`, g: gauge(v, tgt, false, limit), limit };
+      return { k: `Avg ${mi.label.replace("Vitamin", "vitamin").replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`, v: v != null ? `${fmt(v, v < 10 ? 1 : 0)} ${mi.unit}` : "–", s: `${tgt ? `${limit ? "max" : "of"} ${fmt(tgt)} ${mi.unit}` : ""}${over}`, g: gauge(v, tgt, false, limit), limit };
     }),
     { k: "Days with ailments", v: `${counted.filter((d) => d.ailments.length).length}`, s: `of ${counted.length}`, title: ailmentTally(counted) },
   ];
@@ -5996,7 +6001,7 @@ function renderHistory(days, baseline) {
   renderWeight();
   splitChart($("#chart-split"), days);
   renderVitamin();
-  barChart($("#chart-caffeine"), days, "caffeine_mg", "mg", 0, { limit: true });
+  renderLimitMicro();
 
   $("#history-body").innerHTML = days
     .toReversed()
@@ -6028,7 +6033,7 @@ function ailmentTally(days) {
   return [...n].sort((a, b) => b[1] - a[1]).map(([a, c]) => `${ailmentLabel(a)} ×${c}`).join(", ");
 }
 
-/** "2 of 5 foods logged have no value for it": a day's B12 / D / caffeine may be short. */
+/** "2 of 5 foods logged have no value for it": a day's B12 / D / caffeine / sodium may be short. */
 function microGap(d, key) {
   const gap = d.micros_unknown?.[key] ?? 0;
   if (!gap) return "";
@@ -6044,6 +6049,17 @@ function renderVitamin() {
   $("#vitamin-h").textContent = `${mi.label} (${mi.unit})`;
   $(".vitamin-card").style.setProperty("--series", mi.key === "b12_ug" ? "var(--c-b12)" : "var(--c-vitd)");
   barChart($("#chart-vitamin"), days, mi.key, mi.unit, 1);
+}
+
+/** The most-per-day chart, for caffeine or sodium. */
+function renderLimitMicro() {
+  const days = state.historyDays;
+  if (!days) return;
+  const mi = MICROS.find((x) => x.key === state.limitMicro);
+  $(`input[name="limit-micro"][value="${mi.key}"]`).checked = true;
+  $("#limit-h").textContent = `${mi.label} (${mi.unit})`;
+  $(".limit-card").style.setProperty("--series", mi.key === "sodium_mg" ? "var(--c-sodium)" : "var(--c-caffeine)");
+  barChart($("#chart-limit"), days, mi.key, mi.unit, 0, { limit: true });
 }
 
 /** Height in meters, or null when it isn't set (no BMI then). */
@@ -7373,6 +7389,13 @@ function wire() {
       renderVitamin();
     });
   }
+  for (const r of $$('input[name="limit-micro"]')) {
+    r.addEventListener("change", () => {
+      state.limitMicro = r.value;
+      prefSet("pamela-limit-micro", r.value);
+      renderLimitMicro();
+    });
+  }
   for (const r of $$('input[name="range"]')) {
     r.addEventListener("change", () => {
       state.historyRange = Number(r.value);
@@ -7380,7 +7403,7 @@ function wire() {
     });
   }
   const ro = new ResizeObserver((entries) => entries.forEach((en) => drawChart(en.target)));
-  for (const id of ["#chart-kcal", "#chart-protein", "#chart-steps", "#chart-sleep", "#chart-weight", "#chart-split", "#chart-vitamin", "#chart-caffeine"]) {
+  for (const id of ["#chart-kcal", "#chart-protein", "#chart-steps", "#chart-sleep", "#chart-weight", "#chart-split", "#chart-vitamin", "#chart-limit"]) {
     ro.observe($(id));
   }
 

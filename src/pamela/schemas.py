@@ -20,7 +20,7 @@ from .barcode import normalize_ean
 MACRO_FIELDS = ("kcal", "protein_g", "carbs_g", "fat_g", "fiber_g")
 # Optional values of a food (None = not known yet), carried to its log entries and
 # added up per day, where None means none of the day's entries has a value for it.
-MICRO_FIELDS = ("b12_ug", "vit_d_ug", "caffeine_mg")
+MICRO_FIELDS = ("b12_ug", "vit_d_ug", "caffeine_mg", "sodium_mg")
 
 # key -> label. "TACC-free" (sin TACC) means no wheat, oats, barley or rye, i.e. gluten-free.
 # The first four form a fork (see DIET_IMPLIES): vegan (nothing of animal origin)
@@ -210,9 +210,10 @@ TARGETS = {
     "b12_ug": ("Vitamin B12", "µg", None),
     "vit_d_ug": ("Vitamin D", "µg", None),
     "caffeine_mg": ("Caffeine", "mg", None),
+    "sodium_mg": ("Sodium", "mg", None),
 }
 # Targets that are a most-per-day, not a goal to reach.
-LIMIT_TARGETS = {"caffeine_mg"}
+LIMIT_TARGETS = {"caffeine_mg", "sodium_mg"}
 
 NonNeg = Field(0, ge=0)
 OptNonNeg = Field(None, ge=0)
@@ -268,6 +269,9 @@ class FoodIn(DietTags, _In):
     )
     caffeine_mg: float | None = Field(
         None, ge=0, le=100_000, description="Caffeine (mg) per basis_qty; empty = not known"
+    )
+    sodium_mg: float | None = Field(
+        None, ge=0, le=100_000, description="Sodium (mg) per basis_qty; empty = not known"
     )
     serving_qty: float | None = Field(None, gt=0, description="One serving, in `unit`")
     package_qty: float | None = Field(None, gt=0, description="Whole package, in `unit`")
@@ -357,6 +361,7 @@ class Food(Macros, DietTags):
     caffeine_mg: float | None = Field(
         None, description="Caffeine (mg) per basis_qty; null = unknown"
     )
+    sodium_mg: float | None = Field(None, description="Sodium (mg) per basis_qty; null = unknown")
     is_meta: bool = False
     meta_id: int | None = None
     meta_name: str | None = Field(None, description="The name of its meta food")
@@ -394,6 +399,7 @@ class FoodDraft(Macros, DietTags):
     b12_ug: float | None = None
     vit_d_ug: float | None = None
     caffeine_mg: float | None = None
+    sodium_mg: float | None = None
 
 
 class BarcodeLookup(BaseModel):
@@ -586,6 +592,7 @@ class Entry(Macros):
     b12_ug: float | None = Field(None, description="Vitamin B12 (µg); null = not known")
     vit_d_ug: float | None = Field(None, description="Vitamin D (µg); null = not known")
     caffeine_mg: float | None = Field(None, description="Caffeine (mg); null = not known")
+    sodium_mg: float | None = Field(None, description="Sodium (mg); null = not known")
 
 
 class FoodOrderItem(_In):
@@ -1339,6 +1346,7 @@ class HistoryDay(Macros):
     b12_ug: float | None = Field(None, description=_MICRO_SUM)
     vit_d_ug: float | None = Field(None, description=_MICRO_SUM)
     caffeine_mg: float | None = Field(None, description=_MICRO_SUM)
+    sodium_mg: float | None = Field(None, description=_MICRO_SUM)
     micros_unknown: dict[str, int] = Field(
         default_factory=dict, description="Per value, how many of the day's entries lack it"
     )
@@ -1391,7 +1399,7 @@ class Target(BaseModel):
     label: str
     unit: str
     max: int | None
-    limit: bool = Field(False, description="A most-per-day (caffeine), not a goal to reach")
+    limit: bool = Field(False, description="A most-per-day (caffeine, sodium), not a goal to reach")
     periods: list[TargetPeriod]
 
 

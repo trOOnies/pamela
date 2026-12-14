@@ -71,7 +71,7 @@ def test_entries_carry_micros_and_history_sums_them(client, oats):
     d = _history_day(client)
     assert d["caffeine_mg"] == pytest.approx(100)
     assert d["vit_d_ug"] is None
-    assert d["micros_unknown"] == {"b12_ug": 1, "vit_d_ug": 2, "caffeine_mg": 1}
+    assert d["micros_unknown"] == {"b12_ug": 1, "vit_d_ug": 2, "caffeine_mg": 1, "sodium_mg": 2}
 
 
 def test_editing_food_updates_entry_micros(client):
@@ -87,7 +87,7 @@ def test_quick_add_has_no_micros(client):
     body = {"day": DAY, "meal": "Lunch", "name": "Sandwich", "kcal": 400}
     r = client.post("/api/entries", json=body)
     assert r.status_code == 201, r.text
-    assert all(r.json()[k] is None for k in ("b12_ug", "vit_d_ug", "caffeine_mg"))
+    assert all(r.json()[k] is None for k in ("b12_ug", "vit_d_ug", "caffeine_mg", "sodium_mg"))
 
 
 # --- default targets -------------------------------------------------------------
@@ -104,6 +104,17 @@ def test_micro_targets_set_once(client):
     assert t["b12_ug"]["periods"] == [{"start": None, "value": 4}]
     assert t["vit_d_ug"]["periods"][0]["value"] == 15
     assert t["caffeine_mg"]["periods"][0]["value"] == 400  # 75 kg from the config
+    assert t["sodium_mg"]["limit"] is True
+    assert t["sodium_mg"]["periods"] == [{"start": None, "value": 2000}]  # WHO, for everyone
+
+
+def test_entries_carry_sodium(client):
+    soup = _coffee(client, sodium_mg=300)
+    e = _log(client, soup["id"], 250)
+    assert e["sodium_mg"] == pytest.approx(750)
+    assert _history_day(client)["sodium_mg"] == pytest.approx(750)
+    csv = client.get("/api/export/food-log.csv").text
+    assert "sodium_mg" in csv.splitlines()[0]
 
 
 def test_micro_targets_follow_logged_weight_and_keep_changes(tmp_path):

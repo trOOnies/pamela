@@ -777,3 +777,11 @@ def test_concert_going_activity_type(client) -> None:
     assert concert["met"] == 3.7
     assert concert["steps_per_min"] == 30
     assert not concert["distance"]
+
+
+def test_going_to_the_club_activity_type(client) -> None:
+    types = {t["name"]: t for t in client.get("/api/activity-types").json()}
+    club = types["Going to the Club"]
+    assert club["met"] == 4.9
+    assert club["steps_per_min"] == 55
+    assert not club["distance"]

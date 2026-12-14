@@ -34,7 +34,7 @@ def scale_macros(food: Mapping[str, float | None], quantity: float) -> dict[str,
 
 
 def scale_micros(food: Mapping[str, float | None], quantity: float) -> dict[str, float | None]:
-    """The optional values (B12, vitamin D, caffeine) for ``quantity`` of a food; one
+    """The optional values (B12, vitamin D, caffeine, sodium) for ``quantity`` of a food; one
     not entered yet stays None (unknown), unlike the macros."""
     factor = quantity / food["basis_qty"]
     return {k: None if food[k] is None else food[k] * factor for k in MICRO_FIELDS}

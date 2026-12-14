@@ -4,7 +4,7 @@ import pytest
 
 from pamela import barcode
 
-MICROS = ("b12_ug", "vit_d_ug", "caffeine_mg")
+MICROS = ("b12_ug", "vit_d_ug", "caffeine_mg", "sodium_mg")
 
 
 @pytest.mark.parametrize("key", MICROS)
@@ -36,3 +36,12 @@ def test_barcode_draft_micros():
     assert d["caffeine_mg"] == pytest.approx(60)
     assert d["vit_d_ug"] == pytest.approx(2.5)
     assert d["b12_ug"] is None  # missing = unknown
+
+
+def test_barcode_draft_sodium_from_sodium_or_salt():
+    with_sodium = {"nutriments": {"sodium_100g": 0.4, "salt_100g": 1.0}}
+    assert barcode.product_to_draft("4006381333931", with_sodium)["sodium_mg"] == pytest.approx(400)
+    # only salt on the label: sodium is salt / 2.5
+    salt_only = {"nutriments": {"salt_100g": 1.25}}
+    assert barcode.product_to_draft("4006381333931", salt_only)["sodium_mg"] == pytest.approx(500)
+    assert barcode.product_to_draft("4006381333931", {"nutriments": {}})["sodium_mg"] is None

@@ -38,6 +38,7 @@
   --c-b12: light-dark(#cf3d3d, #e86a6a);
   --c-vitd: light-dark(#b38a00, #d9b43a);
   --c-caffeine: light-dark(#8a5a2e, #c08d5e);
+  --c-sodium: light-dark(#4a7896, #86b3d1);
   /* diet tags: text on a soft fill, never color alone (always labeled) */
   --t-pescatarian: light-dark(#1b6496, #8cc4ef); --t-pescatarian-bg: light-dark(#dcebf6, #142b3d);
   --t-ovolactovegetarian: light-dark(#5c7012, #c2d77a); --t-ovolactovegetarian-bg: light-dark(#eaf0d2, #262e10);
@@ -385,6 +386,11 @@ td > .tags { display: flex; margin-top: 3px; }
 .draft-table tbody tr:hover td { background: transparent; }
 .draft-table tfoot td { font-weight: 600; border-bottom: 0; }
 .draft-table tr.empty td { color: var(--text-3); font-style: italic; }
+/* The Day tab's drafts sit in the narrow middle column: tighter cells, like the log
+ * table under them, so a long food name doesn't push the last columns off the card
+ * (and if it ever does, the table scrolls inside the draft instead). */
+.food-log .draft-table th, .food-log .draft-table td { padding-left: 4px; padding-right: 4px; }
+.food-log .draft-table .qty-cell .qty-input { width: 60px; }
 .qty-cell { justify-content: flex-end; }
 .qty-cell .qty-input { width: 80px; height: 28px; text-align: right; }
 .qty-cell .unit { min-width: 2em; text-align: left; }
@@ -472,7 +478,7 @@ input.invalid { border-color: var(--danger); }
 .food-group h3 { margin: 0 0 4px; font-size: 1rem; }
 .food-group h3 .count { color: var(--text-3); font-weight: 400; font-size: .85rem; }
 /* the fixed columns take ~740px: the minimum width and Brand's share leave Name room */
-.foods-table { table-layout: fixed; min-width: 940px; }
+.foods-table { table-layout: fixed; min-width: 1110px; } /* the name keeps ~160px */
 .foods-table col.c-brand { width: 16%; }
 .foods-table col.c-per { width: 82px; }
 .foods-table col.c-n { width: 52px; }
