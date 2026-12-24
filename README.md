@@ -12,18 +12,71 @@ HTML/CSS/JS frontend (no build step, no npm). It's made for desktop browsers
 
 ## Quick start
 
+Pamela runs on your own computer, from a copy of this repository. You need Git and Python
+3.10 or newer.
+
+### Windows
+
+No WSL, Docker or `make` needed.
+
+1. **Install Git and Python**, once (skip this if you have them). Open **PowerShell** and run:
+
+   ```powershell
+   winget install Git.Git Python.Python.3.13
+   ```
+
+2. **Get Pamela.** Close PowerShell and open it again. It starts in your user folder, a good
+   place for Pamela (avoid *Documents* if OneDrive syncs it). Run:
+
+   ```powershell
+   git clone https://github.com/trOOnies/pamela.git
+   ```
+
+3. **Start it.** In the new `pamela` folder, double-click **`Start Pamela.bat`**. The first time
+   it installs Pamela (a minute or so). Then Pamela opens in your browser.
+
+Leave the black window open while you use Pamela: **Exit**, at the top right of the app, stops
+Pamela and closes the window. Closing the window instead loses nothing you've logged, but skips
+that day's backup.
+
+- **Next time**, just double-click `Start Pamela.bat`. For a shortcut on the desktop,
+  right-click it and pick *Send to* > *Desktop (create shortcut)*.
+- **To update**, close Pamela and double-click **`Update Pamela.bat`**.
+- **If another program uses its port**, `Start Pamela.bat` says so: start it from PowerShell, in
+  the `pamela` folder, with `& '.\Start Pamela.bat' --port 8001`.
+- **To look around with demo data** before logging your own, run
+  `.venv\Scripts\python -m pamela.seed` in the `pamela` folder, after the first start.
+- **Your data** is in the `local` and `info` folders inside `pamela`. Updates don't touch them,
+  but **deleting the `pamela` folder deletes your data**: download a backup from
+  *Settings › Global* now and then.
+
+### Linux (and WSL)
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 make install        # pip install -e ".[dev]"
 make serve          # http://127.0.0.1:8000 (auto-reloads on code changes)
 ```
 
+Or without `make`: `pamela` (options: `--open` to open it in the browser, `--reload`, `--host`,
+`--port`).
+
 To look around before logging real data, run `make seed` first: it fills an empty
 database with about two months of mock foods, meals, activities and check-ins
 (`python -m pamela.seed --days N` for a different length). It refuses to touch a database
 that already has data; delete `local/pamela.sqlite3` to go back to an empty one.
 
-Or without `make`: `pamela --reload` (options: `--host`, `--port`).
+### Both on the same computer
+
+A copy on Windows and one in WSL each have **their own data**. To move it from one to the other,
+close both with *Exit*, then copy `local/pamela.sqlite3` and `info/config.toml` across, replacing
+the ones there. Don't make both use the same database file: SQLite can't share it safely between
+Windows and WSL.
+
+Windows also sees what runs in WSL: if the WSL copy is already running on the same port,
+`Start Pamela.bat` opens that one. Use another port to run both at once.
+
+### Closing it
 
 To close Pamela, press **Exit** (top right) in the app: it waits for pending saves,
 folds the SQLite WAL back into `local/pamela.sqlite3` and stops the server, reloader
@@ -183,6 +236,10 @@ and into the database.
 make test   # pytest with coverage
 make lint   # ruff
 ```
+
+GitHub Actions runs both on Linux and Windows, with Python 3.10 and 3.13
+(`.github/workflows/tests.yml`). The `.bat` files are checked out with Windows line endings,
+which `cmd` needs, whatever the system (`.gitattributes`).
 
 - **API**: the JSON API is under `/api`; interactive docs are at `/docs`.
 - **Schema changes**: append a new SQL script to `MIGRATIONS` in `src/pamela/db.py`.
