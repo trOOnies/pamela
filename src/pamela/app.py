@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import html
 import logging
+import mimetypes
 import os
 import random
 import signal
@@ -24,6 +25,12 @@ from .config import ConfigError, ConfigStore, Settings, ensure_config_file
 STATIC_DIR = resources.files("pamela") / "static"
 logger = logging.getLogger("pamela")
 
+# Windows takes these from its registry, where other programs may have changed them.
+# Browsers refuse to run app.js when it's served as plain text.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
+
 # Set by ``pamela.web`` when it runs under the auto-reloader: the reloader only
 # restarts its worker on file changes, so stopping must signal the reloader itself.
 SUPERVISOR_PID_ENV = "PAMELA_SUPERVISOR_PID"
@@ -31,7 +38,9 @@ SUPERVISOR_PID_ENV = "PAMELA_SUPERVISOR_PID"
 
 def request_exit() -> None:
     """Ask uvicorn to stop, the same way Ctrl+C does: open requests finish first,
-    then the lifespan shutdown runs."""
+    then the lifespan shutdown runs. Only under the reloader, or when something else than
+    ``pamela.web`` runs the app: its ``serve`` puts a signal-free one in the app's state,
+    since on Windows a signal ends the process on the spot."""
     pid = int(os.environ.get(SUPERVISOR_PID_ENV) or os.getpid())
     os.kill(pid, signal.SIGINT)
 
