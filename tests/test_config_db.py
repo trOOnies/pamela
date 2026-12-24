@@ -29,10 +29,10 @@ def test_default_config_is_valid():
 def test_ensure_config_creates_file_once(tmp_path):
     path = tmp_path / "info" / "config.toml"
     ensure_config_file(path)
-    assert path.read_text() == default_config_text()
+    assert path.read_text(encoding="utf-8") == default_config_text()
     path.write_text("[targets]\nkcal = 1\n")
     ensure_config_file(path)  # must not overwrite user edits
-    assert "kcal = 1" in path.read_text()
+    assert "kcal = 1" in path.read_text(encoding="utf-8")
 
 
 def test_config_store_reloads_on_change(tmp_path):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 
 from fastapi.testclient import TestClient
 
@@ -59,5 +60,5 @@ def test_shutdown_stops_after_responding(settings):
     # the lifespan shutdown folded the WAL into the database file
     wal = settings.db_path.with_name(settings.db_path.name + "-wal")
     assert not wal.exists() or wal.stat().st_size == 0
-    with sqlite3.connect(settings.db_path) as conn:
+    with closing(sqlite3.connect(settings.db_path)) as conn:
         assert conn.execute("SELECT steps FROM day_metrics").fetchone() == (1234,)

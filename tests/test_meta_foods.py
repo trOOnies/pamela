@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import sqlite3
+from contextlib import closing
 
 from fastapi.testclient import TestClient
 
@@ -141,7 +142,7 @@ def test_exit_page_says_goodbye_then_stops(settings):
         assert "/static/" not in page  # nothing to load once the server is gone
     wal = settings.db_path.with_name(settings.db_path.name + "-wal")
     assert not wal.exists() or wal.stat().st_size == 0
-    with sqlite3.connect(settings.db_path) as conn:
+    with closing(sqlite3.connect(settings.db_path)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM food_entries").fetchone() == (1,)
 
 

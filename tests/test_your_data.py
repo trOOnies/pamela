@@ -7,6 +7,7 @@ import csv
 import datetime as dt
 import io
 import sqlite3
+from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
@@ -50,7 +51,7 @@ def test_download_a_backup(client, tmp_path):
     assert r.content.startswith(b"SQLite format 3\x00")
     copy = tmp_path / "copy.sqlite3"
     copy.write_bytes(r.content)
-    with sqlite3.connect(copy) as conn:  # a whole database on its own
+    with closing(sqlite3.connect(copy)) as conn:  # a whole database on its own
         assert conn.execute("SELECT name FROM foods").fetchall() == [("Maní tostado",)]
         assert conn.execute("PRAGMA journal_mode").fetchone() == ("delete",)
 
@@ -59,12 +60,12 @@ def test_closing_keeps_a_copy_of_the_day(settings):
     with TestClient(create_app(settings), base_url=LOCAL) as client:
         food(client, "Oats")
     copy = settings.backups_dir / f"pamela-{TODAY.isoformat()}.sqlite3"
-    with sqlite3.connect(copy) as conn:
+    with closing(sqlite3.connect(copy)) as conn:
         assert conn.execute("SELECT name FROM foods").fetchall() == [("Oats",)]
     # closing again the same day replaces it
     with TestClient(create_app(settings), base_url=LOCAL) as client:
         food(client, "Rice")
-    with sqlite3.connect(copy) as conn:
+    with closing(sqlite3.connect(copy)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM foods").fetchone() == (2,)
     assert [p.name for p in settings.backups_dir.iterdir()] == [copy.name]
 
@@ -86,7 +87,7 @@ def test_the_danger_zone_keeps_a_copy_first(client, settings):
     assert r.status_code == 200, r.text
     copies = list(settings.backups_dir.glob("before-delete-*.sqlite3"))
     assert len(copies) == 1
-    with sqlite3.connect(copies[0]) as conn:
+    with closing(sqlite3.connect(copies[0])) as conn:
         assert conn.execute("SELECT COUNT(*) FROM food_entries").fetchone() == (1,)
         assert conn.execute("SELECT name FROM foods").fetchall() == [("Oats",)]
     assert client.get("/api/foods").json() == []

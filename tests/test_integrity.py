@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -59,7 +60,7 @@ def test_barcode_lookup_lets_go_of_the_lock_before_going_online(client, settings
 
 
 def test_log_entries_are_indexed_by_food(settings, client):
-    with sqlite3.connect(settings.db_path) as conn:
+    with closing(sqlite3.connect(settings.db_path)) as conn:
         plan = conn.execute(
             "EXPLAIN QUERY PLAN SELECT id FROM food_entries WHERE food_id = 1"
         ).fetchall()
