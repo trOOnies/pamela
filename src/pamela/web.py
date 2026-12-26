@@ -12,6 +12,7 @@ import time
 import urllib.request
 import webbrowser
 from collections.abc import Callable
+from http.client import HTTPException
 
 import uvicorn
 
@@ -51,7 +52,7 @@ def port_owner(host: str, port: int) -> str | None:
     try:
         with urllib.request.urlopen(f"{browser_url(host, port)}/openapi.json", timeout=5) as res:
             title = json.load(res).get("info", {}).get("title")
-    except (OSError, ValueError, AttributeError):  # urllib's errors are OSErrors
+    except (OSError, ValueError, AttributeError, HTTPException):  # not a web server, or not ours
         return "other"
     return "pamela" if title == "Pamela" else "other"
 
