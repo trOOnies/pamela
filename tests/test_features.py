@@ -80,7 +80,9 @@ def test_product_to_draft():
 
 def test_product_to_draft_is_per_serving_when_it_can_be():
     nutr = OFF_PRODUCT["nutriments"] | {
-        "energy-kcal_serving": 115, "proteins_serving": 2.25, "carbohydrates_serving": 24,
+        "energy-kcal_serving": 115,
+        "proteins_serving": 2.25,
+        "carbohydrates_serving": 24,
         "fat_serving": 0.9,
     }
     d = barcode.product_to_draft(EAN, OFF_PRODUCT | {"nutriments": nutr})
@@ -173,7 +175,10 @@ def test_diet_tags_imply_only_broader_ones(client):
     # the two branches below vegetarian don't imply each other
     f = food(client, name="Egg", ovolactovegetarian=True)
     assert (f["pescatarian"], f["ovolactovegetarian"], f["vegetarian"], f["vegan"]) == (
-        False, True, False, False,
+        False,
+        True,
+        False,
+        False,
     )
     f = food(client, name="Tuna", pescatarian=True)
     assert (f["pescatarian"], f["ovolactovegetarian"], f["vegetarian"]) == (True, False, False)
@@ -207,8 +212,13 @@ def test_kcal_empty_is_unknown_zero_is_calorie_free(client, oats):
 
     sm = client.post(
         "/api/saved-meals",
-        json={"name": "m", "items": [{"food_id": unknown["id"], "quantity": 10},
-                                     {"food_id": oats["id"], "quantity": 100}]},
+        json={
+            "name": "m",
+            "items": [
+                {"food_id": unknown["id"], "quantity": 10},
+                {"food_id": oats["id"], "quantity": 100},
+            ],
+        },
     ).json()
     assert [it["kcal_missing"] for it in sm["items"]] == [True, False]
     assert sm["totals"]["kcal"] == pytest.approx(380)

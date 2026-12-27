@@ -36,9 +36,16 @@ def logged_meal(client, *foods, place="both", eaten_out=False) -> tuple[dict, in
     sm = client.post("/api/saved-meals", json={"name": "Bowl", "items": items, "place": place})
     assert sm.status_code == 201, sm.text
     sm = sm.json()
-    r = client.post("/api/entries/batch", json={
-        "day": D[1], "meal": "Lunch", "saved_meal_id": sm["id"], "eaten_out": eaten_out,
-        "items": items})
+    r = client.post(
+        "/api/entries/batch",
+        json={
+            "day": D[1],
+            "meal": "Lunch",
+            "saved_meal_id": sm["id"],
+            "eaten_out": eaten_out,
+            "items": items,
+        },
+    )
     assert r.status_code == 201, r.text
     return sm, r.json()[0]["meal_log_id"]
 
@@ -47,13 +54,21 @@ def test_editing_a_logged_meal_replaces_its_foods(client):
     rice, beans, corn = food(client, "Rice"), food(client, "Beans"), food(client, "Corn")
     buy(client, rice["id"], 500)
     sm, log_id = logged_meal(client, rice, beans)
-    before = client.post("/api/entries", json={
-        "day": D[1], "meal": "Lunch", "food_id": corn["id"], "quantity": 10}).json()
+    before = client.post(
+        "/api/entries", json={"day": D[1], "meal": "Lunch", "food_id": corn["id"], "quantity": 10}
+    ).json()
     assert in_stock(client, rice["id"]) == 400
 
-    body = {"day": D[1], "meal": "Lunch", "saved_meal_id": sm["id"], "eaten_out": False,
-            "items": [{"food_id": rice["id"], "quantity": 250},
-                      {"food_id": corn["id"], "quantity": 50}]}
+    body = {
+        "day": D[1],
+        "meal": "Lunch",
+        "saved_meal_id": sm["id"],
+        "eaten_out": False,
+        "items": [
+            {"food_id": rice["id"], "quantity": 250},
+            {"food_id": corn["id"], "quantity": 50},
+        ],
+    }
     r = client.put(f"/api/meal-logs/{log_id}", json=body)
     assert r.status_code == 200, r.text
     assert {e["meal_log_id"] for e in r.json()} == {log_id}
@@ -80,12 +95,20 @@ def test_a_failed_edit_changes_nothing(client):
     buy(client, rice["id"], 500)
     sm, log_id = logged_meal(client, rice, place="home")
     before = day_entries(client)
-    bad = {"day": D[1], "meal": "Lunch", "saved_meal_id": sm["id"],
-           "items": [{"food_id": rice["id"], "quantity": 300}]}
+    bad = {
+        "day": D[1],
+        "meal": "Lunch",
+        "saved_meal_id": sm["id"],
+        "items": [{"food_id": rice["id"], "quantity": 300}],
+    }
     # homemade meal logged as eaten out, a food that isn't there, an unknown meal
     assert client.put(f"/api/meal-logs/{log_id}", json=bad | {"eaten_out": True}).status_code == 422
-    assert client.put(f"/api/meal-logs/{log_id}", json=bad | {
-        "items": [{"food_id": 999, "quantity": 1}]}).status_code == 422
+    assert (
+        client.put(
+            f"/api/meal-logs/{log_id}", json=bad | {"items": [{"food_id": 999, "quantity": 1}]}
+        ).status_code
+        == 422
+    )
     r = client.put(f"/api/meal-logs/{log_id}", json=bad | {"meal": "Elevenses"})
     assert r.status_code == 422
     assert day_entries(client) == before
@@ -97,8 +120,14 @@ def test_a_meal_deleted_since_keeps_its_logged_name(client):
     rice = food(client, "Rice")
     sm, log_id = logged_meal(client, rice)
     assert client.delete(f"/api/saved-meals/{sm['id']}").status_code == 204
-    r = client.put(f"/api/meal-logs/{log_id}", json={
-        "day": D[1], "meal": "Lunch", "saved_meal_id": None,
-        "items": [{"food_id": rice["id"], "quantity": 30}]})
+    r = client.put(
+        f"/api/meal-logs/{log_id}",
+        json={
+            "day": D[1],
+            "meal": "Lunch",
+            "saved_meal_id": None,
+            "items": [{"food_id": rice["id"], "quantity": 30}],
+        },
+    )
     assert r.status_code == 200, r.text
     assert [(e["meal_log_name"], e["quantity"]) for e in r.json()] == [("Bowl", 30)]

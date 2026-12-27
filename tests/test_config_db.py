@@ -257,8 +257,10 @@ def test_entries_from_a_saved_meal_become_meal_logs(tmp_path):
         conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version = {i};\nCOMMIT;")
     conn.execute("INSERT INTO saved_meals (id, name) VALUES (1, 'Porridge')")
     rows = [
-        ("2026-01-01", "Breakfast", 1), ("2026-01-01", "Breakfast", 1),
-        ("2026-01-01", "Lunch", 1), ("2026-01-02", "Breakfast", 1),
+        ("2026-01-01", "Breakfast", 1),
+        ("2026-01-01", "Breakfast", 1),
+        ("2026-01-01", "Lunch", 1),
+        ("2026-01-02", "Breakfast", 1),
         ("2026-01-01", "Breakfast", None),
     ]
     conn.executemany(

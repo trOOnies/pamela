@@ -193,8 +193,11 @@ def cart_body(cart: dict, **kw) -> dict:
     ]
     extras = [{k: x[k] for k in ("name", "quantity", "unit", "price")} for x in cart["extras"]]
     keep = {k: cart[k] for k in ("discount", "discount_pct", "delivery_fee")}
-    return {"bought_on": cart["bought_on"], "store": cart["store"], "items": items,
-            "extras": extras} | keep | kw
+    return (
+        {"bought_on": cart["bought_on"], "store": cart["store"], "items": items, "extras": extras}
+        | keep
+        | kw
+    )
 
 
 def test_edit_cart(client, oats):
@@ -320,8 +323,13 @@ def test_deleting_a_food_drops_carts_left_empty(client, oats):
     milk = client.post("/api/foods", json={"name": "Milk"}).json()
     client.post(
         "/api/groceries/carts",
-        json={"bought_on": D[1], "items": [{"food_id": oats["id"], "quantity": 1},
-                                           {"food_id": milk["id"], "quantity": 1}]},
+        json={
+            "bought_on": D[1],
+            "items": [
+                {"food_id": oats["id"], "quantity": 1},
+                {"food_id": milk["id"], "quantity": 1},
+            ],
+        },
     )
     lone = buy(client, milk["id"], 1)
     client.delete(f"/api/foods/{milk['id']}")
@@ -425,7 +433,13 @@ def test_delivery_fee(client, oats):
 
 def test_cart_items_carry_the_food_group(client, oats):
     read_only = (
-        "id", "uses", "in_stock", "calorie_free", "protein_per_100kcal", "meta_name", "variants",
+        "id",
+        "uses",
+        "in_stock",
+        "calorie_free",
+        "protein_per_100kcal",
+        "meta_name",
+        "variants",
         "favorite",
     )
     body = {k: v for k, v in oats.items() if k not in read_only}
@@ -475,31 +489,50 @@ def test_eaten_out_never_takes_from_stock(client, oats):
     buy(client, oats["id"], 500)
     r = client.post(
         "/api/entries",
-        json={"day": D[1], "meal": "Breakfast", "food_id": oats["id"], "quantity": 100,
-              "eaten_out": True},
+        json={
+            "day": D[1],
+            "meal": "Breakfast",
+            "food_id": oats["id"],
+            "quantity": 100,
+            "eaten_out": True,
+        },
     )
     e = r.json()
     assert e["eaten_out"] is True and e["from_stock"] == 0 and e["kcal"] > 0
     r = client.post(
         "/api/entries/batch",
-        json={"day": D[1], "meal": "Lunch", "eaten_out": True,
-              "items": [{"food_id": oats["id"], "quantity": 60}]},
+        json={
+            "day": D[1],
+            "meal": "Lunch",
+            "eaten_out": True,
+            "items": [{"food_id": oats["id"], "quantity": 60}],
+        },
     )
     assert [x["from_stock"] for x in r.json()] == [0] and r.json()[0]["eaten_out"] is True
     assert stock(client)[oats["id"]]["in_stock"] == 500
     # changing an amount keeps it eaten out; a home entry turned eaten out gives back
     r = client.put(
         f"/api/entries/{e['id']}",
-        json={"day": e["day"], "meal": e["meal"], "food_id": oats["id"], "quantity": 40,
-              "eaten_out": True},
+        json={
+            "day": e["day"],
+            "meal": e["meal"],
+            "food_id": oats["id"],
+            "quantity": 40,
+            "eaten_out": True,
+        },
     )
     assert r.json()["from_stock"] == 0
     home = eat(client, oats["id"], 50)
     assert stock(client)[oats["id"]]["in_stock"] == 450
     client.put(
         f"/api/entries/{home['id']}",
-        json={"day": home["day"], "meal": home["meal"], "food_id": oats["id"], "quantity": 50,
-              "eaten_out": True},
+        json={
+            "day": home["day"],
+            "meal": home["meal"],
+            "food_id": oats["id"],
+            "quantity": 50,
+            "eaten_out": True,
+        },
     )
     assert stock(client)[oats["id"]]["in_stock"] == 500
 
@@ -507,8 +540,13 @@ def test_eaten_out_never_takes_from_stock(client, oats):
 def test_late_purchase_skips_eaten_out(client, oats):
     out = client.post(
         "/api/entries",
-        json={"day": D[2], "meal": "Breakfast", "food_id": oats["id"], "quantity": 80,
-              "eaten_out": True},
+        json={
+            "day": D[2],
+            "meal": "Breakfast",
+            "food_id": oats["id"],
+            "quantity": 80,
+            "eaten_out": True,
+        },
     ).json()
     buy(client, oats["id"], 500, day=D[3])
     entries = client.get(f"/api/days/{D[2]}").json()["entries"]
@@ -520,7 +558,12 @@ def test_late_purchase_skips_eaten_out(client, oats):
 def test_stock_nutrition(client, oats):
     """What's left in stock adds up, and foods with no kcal are counted."""
     assert client.get("/api/groceries").json()["nutrition"] == {
-        "kcal": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "fiber_g": 0, "kcal_missing": 0
+        "kcal": 0,
+        "protein_g": 0,
+        "carbs_g": 0,
+        "fat_g": 0,
+        "fiber_g": 0,
+        "kcal_missing": 0,
     }
     buy(client, oats["id"], 500)
     eat(client, oats["id"], 100)

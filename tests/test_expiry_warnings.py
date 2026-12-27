@@ -65,8 +65,7 @@ def test_close_to_expiry(period, first_day_left):
     bought = D(2026, 1, 1)
     expires = bought + dt.timedelta(days=period)
     left = [
-        n for n in range(period + 1)
-        if is_expiring(bought, expires, expires - dt.timedelta(days=n))
+        n for n in range(period + 1) if is_expiring(bought, expires, expires - dt.timedelta(days=n))
     ]
     assert max(left) == first_day_left
     assert is_expiring(bought, expires, expires + dt.timedelta(days=5))  # past it

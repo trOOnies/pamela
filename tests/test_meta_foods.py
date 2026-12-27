@@ -27,8 +27,23 @@ def meta(client, name="Mozzarella cheese", unit="g", **kw) -> dict:
 
 
 def put(client, f, **changes):
-    keep = ("name", "brand", "ean", "basis_qty", "unit", "kcal", "protein_g", "carbs_g", "fat_g",
-            "fiber_g", "serving_qty", "package_qty", "food_group", "is_meta", "meta_id")
+    keep = (
+        "name",
+        "brand",
+        "ean",
+        "basis_qty",
+        "unit",
+        "kcal",
+        "protein_g",
+        "carbs_g",
+        "fat_g",
+        "fiber_g",
+        "serving_qty",
+        "package_qty",
+        "food_group",
+        "is_meta",
+        "meta_id",
+    )
     return client.put(f"/api/foods/{f['id']}", json={k: f[k] for k in keep} | changes)
 
 
@@ -36,8 +51,16 @@ def test_meta_food_has_no_brand_barcode_or_package(client):
     m = meta(client, ean="7790070410139", package_qty=500)
     assert (m["is_meta"], m["ean"], m["package_qty"], m["variants"]) == (True, None, None, 0)
     food(client, "Mozzarella", is_meta=True, brand="Dia", status=422)
-    food(client, "Wine", "ml", is_meta=True, food_group="alcoholic", abv_pct=12,
-         package_qty=750, status=422)
+    food(
+        client,
+        "Wine",
+        "ml",
+        is_meta=True,
+        food_group="alcoholic",
+        abv_pct=12,
+        package_qty=750,
+        status=422,
+    )
     food(client, "Nested", is_meta=True, meta_id=m["id"], status=422)
 
 
@@ -79,11 +102,14 @@ def test_a_food_is_in_its_meta_foods_group(client):
 
 def test_meta_food_cant_be_logged_or_bought(client):
     m = meta(client)
-    r = client.post("/api/entries", json={"day": TODAY, "meal": "Lunch", "food_id": m["id"],
-                                          "quantity": 50})
+    r = client.post(
+        "/api/entries", json={"day": TODAY, "meal": "Lunch", "food_id": m["id"], "quantity": 50}
+    )
     assert r.status_code == 422 and "pick which" in r.text
-    r = client.post("/api/groceries/carts",
-                    json={"bought_on": TODAY, "items": [{"food_id": m["id"], "quantity": 500}]})
+    r = client.post(
+        "/api/groceries/carts",
+        json={"bought_on": TODAY, "items": [{"food_id": m["id"], "quantity": 500}]},
+    )
     assert r.status_code == 422 and "can't be bought" in r.text
 
 
@@ -99,11 +125,27 @@ def test_meal_with_a_meta_food_offers_its_foods(client):
     dia = food(client, "Mozzarella Dia", brand="Dia", meta_id=m["id"], basis_qty=30, kcal=79)
     other = food(client, "Mozzarella Barra", brand="Other", meta_id=m["id"], kcal=250)
     garlic = food(client, "Garlic", kcal=149)
-    r = client.post("/api/groceries/carts", json={"bought_on": YESTERDAY, "items": [
-        {"food_id": dia["id"], "quantity": 40}, {"food_id": other["id"], "quantity": 40}]})
+    r = client.post(
+        "/api/groceries/carts",
+        json={
+            "bought_on": YESTERDAY,
+            "items": [
+                {"food_id": dia["id"], "quantity": 40},
+                {"food_id": other["id"], "quantity": 40},
+            ],
+        },
+    )
     assert r.status_code == 201
-    r = client.post("/api/saved-meals", json={"name": "Pizza", "items": [
-        {"food_id": m["id"], "quantity": 68}, {"food_id": garlic["id"], "quantity": 5}]})
+    r = client.post(
+        "/api/saved-meals",
+        json={
+            "name": "Pizza",
+            "items": [
+                {"food_id": m["id"], "quantity": 68},
+                {"food_id": garlic["id"], "quantity": 5},
+            ],
+        },
+    )
     assert r.status_code == 201, r.text
     sm = r.json()
     cheese, g = sm["items"]
@@ -114,10 +156,18 @@ def test_meal_with_a_meta_food_offers_its_foods(client):
     assert (cheese["in_stock"], cheese["missing"]) == (80, 0)
     assert g["options"] == []
     # logging: the picked food goes in its place
-    r = client.post("/api/entries/batch", json={
-        "day": TODAY, "meal": "Dinner", "saved_meal_id": sm["id"],
-        "items": [{"food_id": dia["id"], "quantity": 68},
-                  {"food_id": garlic["id"], "quantity": 5}]})
+    r = client.post(
+        "/api/entries/batch",
+        json={
+            "day": TODAY,
+            "meal": "Dinner",
+            "saved_meal_id": sm["id"],
+            "items": [
+                {"food_id": dia["id"], "quantity": 68},
+                {"food_id": garlic["id"], "quantity": 5},
+            ],
+        },
+    )
     assert r.status_code == 201, r.text
     assert r.json()[0]["name"] == "Mozzarella Dia"
     assert round(r.json()[0]["kcal"], 2) == round(79 * 68 / 30, 2)
@@ -129,8 +179,10 @@ def test_exit_page_says_goodbye_then_stops(settings):
     app.state.request_exit = lambda: calls.append("exit")
     with TestClient(app, base_url=LOCAL) as client:
         oats = food(client, "Oats", kcal=380)
-        r = client.post("/api/entries", json={"day": TODAY, "meal": "Breakfast",
-                                              "food_id": oats["id"], "quantity": 50})
+        r = client.post(
+            "/api/entries",
+            json={"day": TODAY, "meal": "Breakfast", "food_id": oats["id"], "quantity": 50},
+        )
         assert r.status_code == 201
         assert calls == []
         r = client.post("/exit")

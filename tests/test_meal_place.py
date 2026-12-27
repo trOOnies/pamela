@@ -10,16 +10,25 @@ TODAY = "2026-11-20"
 
 
 def _meal(client, oats, **extra):
-    r = client.post("/api/saved-meals", json={
-        "name": "Porridge", "items": [{"food_id": oats["id"], "quantity": 50}], **extra})
+    r = client.post(
+        "/api/saved-meals",
+        json={"name": "Porridge", "items": [{"food_id": oats["id"], "quantity": 50}], **extra},
+    )
     assert r.status_code == 201, r.text
     return r.json()
 
 
 def _log(client, sm, oats, eaten_out):
-    return client.post("/api/entries/batch", json={
-        "day": TODAY, "meal": "Breakfast", "saved_meal_id": sm["id"], "eaten_out": eaten_out,
-        "items": [{"food_id": oats["id"], "quantity": 50}]})
+    return client.post(
+        "/api/entries/batch",
+        json={
+            "day": TODAY,
+            "meal": "Breakfast",
+            "saved_meal_id": sm["id"],
+            "eaten_out": eaten_out,
+            "items": [{"food_id": oats["id"], "quantity": 50}],
+        },
+    )
 
 
 def test_new_meals_are_homemade_and_the_place_is_kept(client, oats):

@@ -44,9 +44,17 @@ def test_uses_say_where_a_food_is(client, oats):
     assert set(u) == {oats["id"], rice["id"], meta["id"]}  # unknown ids are left out
     o = u[oats["id"]]
     assert (o["entries"], o["saved_meals"], o["lots"], o["shopping"]) == (1, ["Porridge"], 1, True)
-    assert u[rice["id"]] == {"food_id": rice["id"], "entries": 0, "saved_meals": [], "lots": 0,
-                             "stocked_meals": [],
-                             "fridge": False, "shopping": False, "reminders": 0, "variants": 0}
+    assert u[rice["id"]] == {
+        "food_id": rice["id"],
+        "entries": 0,
+        "saved_meals": [],
+        "lots": 0,
+        "stocked_meals": [],
+        "fridge": False,
+        "shopping": False,
+        "reminders": 0,
+        "variants": 0,
+    }
     assert u[meta["id"]]["variants"] == 1
     assert client.get("/api/foods/uses").status_code == 422
 
