@@ -198,9 +198,12 @@ You can point them somewhere else with the `PAMELA_LOCAL_DIR` / `PAMELA_INFO_DIR
 
 *Settings › Global › Your data* downloads a backup (the whole database, one file) and the food
 log or the daily history as CSV files. Pamela also keeps copies in `local/backups/`: one per day
-for the last 14 days (`pamela-YYYY-MM-DD.sqlite3`, written when it closes) and one right before
-the Danger Zone deletes anything (`before-delete-…`, the last 5). To go back to a copy, close
-Pamela and put it in place of `local/pamela.sqlite3`.
+for the last 14 days you used it (`pamela-YYYY-MM-DD.sqlite3`, written when it first starts and
+again when it closes) and one right before the Danger Zone deletes anything (`before-delete-…`, the
+last 5). Closing its window instead of leaving with the exit button may leave that day's copy
+without what you did since the start. To go back to a copy, close Pamela, delete
+`pamela.sqlite3-wal` and `pamela.sqlite3-shm` if they are there, and put it in place of
+`local/pamela.sqlite3`.
 
 ### Security
 

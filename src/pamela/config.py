@@ -51,7 +51,7 @@ class Settings:
 
     @property
     def backups_dir(self) -> Path:
-        """Where a copy of the database is kept for each of the last days (on closing)."""
+        """Where a copy of the database is kept for each of the last days."""
         return self.local_dir / "backups"
 
     @property

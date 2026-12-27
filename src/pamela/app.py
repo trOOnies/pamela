@@ -9,7 +9,6 @@ import mimetypes
 import os
 import random
 import signal
-import sqlite3
 from contextlib import asynccontextmanager
 from importlib import resources
 from urllib.parse import quote
@@ -21,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, db, headers
 from .api import router
 from .config import ConfigError, ConfigStore, Settings, ensure_config_file
+from .daily_backup import back_up_on_closing, back_up_on_starting
 from .security import keep_other_sites_out
 
 STATIC_DIR = resources.files("pamela") / "static"
@@ -141,16 +141,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        back_up_on_starting(settings.db_path)  # before anything changes it
         prepare(settings, config_store)
         yield
         # Every change is already committed; this only folds the WAL back into the
         # database file, so local/ holds one self-contained file after closing.
         db.checkpoint(settings.db_path)
         # Then today's copy in local/backups/, the last few days kept.
-        try:
-            db.daily_backup(settings.db_path, settings.backups_dir, dt.date.today())
-        except (OSError, sqlite3.Error):
-            logger.exception("Pamela couldn't write today's backup")
+        back_up_on_closing(settings.db_path)
 
     app = FastAPI(title="Pamela", version=__version__, lifespan=lifespan)
     app.state.settings = settings
