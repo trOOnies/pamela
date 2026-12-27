@@ -10,7 +10,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from pamela import barcode, security
+from pamela import barcode, headers, security
 from pamela.app import STATIC_DIR, create_app
 from pamela.config import Settings
 
@@ -48,12 +48,12 @@ def test_allowed_hosts_from_the_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("PAMELA_HOST", "192.168.1.20")
     monkeypatch.setenv("PAMELA_ALLOWED_HOSTS", " pamela.lan , Kitchen-PC")
     hosts = Settings.from_env().allowed_hosts
-    assert hosts == ("localhost", "127.0.0.1", "::1", "192.168.1.20", "pamela.lan", "Kitchen-PC")
+    assert hosts == {*security.LOCAL_HOSTS, "192.168.1.20", "pamela.lan", "kitchen-pc"}
     assert security.host_allowed("kitchen-pc:8000", hosts)  # names ignore case
     # binding to every interface names no host
     monkeypatch.setenv("PAMELA_HOST", "0.0.0.0")
     monkeypatch.delenv("PAMELA_ALLOWED_HOSTS")
-    assert Settings.from_env().allowed_hosts == security.LOCAL_HOSTS
+    assert Settings.from_env().allowed_hosts == set(security.LOCAL_HOSTS)
     assert security.host_allowed("anything:8000", ["*"])
 
 
@@ -70,6 +70,9 @@ def test_requests_other_sites_start_are_refused(app):
         # another port of localhost is the same site, but not Pamela
         same_site = {**FROM_ANOTHER_SITE, "Sec-Fetch-Site": "same-site"}
         assert client.get("/api/foods", headers=same_site).status_code == 403
+        # a browser that doesn't send those headers still says which page it was
+        for source in ({"Origin": "https://evil.example"}, {"Referer": "https://evil.example/x"}):
+            assert client.post("/exit", headers=source).status_code == 403
         assert app.state.exits == []
         # a plain link from elsewhere still opens Pamela
         link = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate",
@@ -102,7 +105,7 @@ def test_security_headers_on_every_response(app):
     with TestClient(app, base_url=LOCAL) as client:
         for r in (client.get("/"), client.get("/static/app.js"), client.get("/api/config"),
                   client.get("/api/foods", headers=FROM_ANOTHER_SITE)):
-            for name, value in security.HEADERS.items():
+            for name, value in headers.HEADERS.items():
                 assert r.headers[name] == value, (r.url, name)
             assert "Sec-Fetch-Site" in r.headers["vary"]
 
@@ -123,7 +126,7 @@ def test_pages_only_run_their_own_scripts(app):
         assert inline, template
         assert sorted(script_src) == sorted(["'self'", *map(_sha256, inline)])
         # hashed from the template as shipped
-        assert security.script_hashes((STATIC_DIR / template).read_text("utf-8")) == [
+        assert headers.script_hashes((STATIC_DIR / template).read_text("utf-8")) == [
             _sha256(s) for s in inline
         ]
     # the API docs load Swagger from a CDN: no CSP there

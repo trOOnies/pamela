@@ -17,8 +17,7 @@ from http.client import HTTPException
 import uvicorn
 
 from .app import SUPERVISOR_PID_ENV, create_app
-from .config import ALLOWED_HOSTS_ENV, HOST_ENV
-from .security import WILDCARD_BINDS
+from .security import ALLOWED_HOSTS_ENV, HOST_ENV, WILDCARD_BINDS
 
 WAIT_FOR_SERVER_S = 60  # how long --open waits for the server before giving up
 

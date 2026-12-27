@@ -15,12 +15,13 @@ from importlib import resources
 from urllib.parse import quote
 
 from fastapi import BackgroundTasks, FastAPI, Request, status
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, db, security
+from . import __version__, db, headers
 from .api import router
 from .config import ConfigError, ConfigStore, Settings, ensure_config_file
+from .security import keep_other_sites_out
 
 STATIC_DIR = resources.files("pamela") / "static"
 logger = logging.getLogger("pamela")
@@ -97,7 +98,7 @@ def _today_tally(settings: Settings) -> str:
 def farewell_page(settings: Settings) -> tuple[str, str]:
     """The goodbye page, and its Content-Security-Policy (from the template as shipped)."""
     page = (STATIC_DIR / "exit.html").read_text(encoding="utf-8")
-    csp = security.content_security_policy(page)
+    csp = headers.content_security_policy(page)
     logo = (STATIC_DIR / "pamela.svg").read_text(encoding="utf-8")
     try:
         tally = _today_tally(settings)
@@ -169,25 +170,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["Cache-Control"] = "no-cache"
         return response
 
-    # Added last, so it runs first: a refused request goes no further.
+    keep_other_sites_out(app, settings.allowed_hosts)
+
+    # Added last, so refused requests get them too.
     @app.middleware("http")
-    async def _guard(request: Request, call_next):
-        """Only this machine's names as the host, nothing another site starts, and
-        headers that keep the app from being framed, sniffed or embedded."""
-        if not security.host_allowed(request.headers.get("host", ""), settings.allowed_hosts):
-            return PlainTextResponse(
-                "Pamela only answers to this computer's own names (like localhost). "
-                "To reach it by another name, add it to PAMELA_ALLOWED_HOSTS.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-        if security.cross_site_refused(request.method, request.headers):
-            response = PlainTextResponse(
-                "Pamela doesn't take requests started by other websites.",
-                status_code=status.HTTP_403_FORBIDDEN,
-            )
-        else:
-            response = await call_next(request)
-        response.headers.update(security.HEADERS)
+    async def _security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.update(headers.HEADERS)
         response.headers.add_vary_header("Sec-Fetch-Site")
         return response
 
@@ -217,7 +206,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def index() -> FileResponse:
         # no-cache: always revalidate, so a new frontend shows up on reload.
         page = STATIC_DIR / "index.html"
-        csp = security.content_security_policy(page.read_text(encoding="utf-8"))
+        csp = headers.content_security_policy(page.read_text(encoding="utf-8"))
         return FileResponse(
             str(page), headers={"Cache-Control": "no-cache", "Content-Security-Policy": csp}
         )

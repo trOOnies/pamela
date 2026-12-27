@@ -12,7 +12,7 @@ import pytest
 
 from pamela import app as app_module
 from pamela import web
-from pamela.config import HOST_ENV
+from pamela.security import HOST_ENV
 
 
 @pytest.fixture
