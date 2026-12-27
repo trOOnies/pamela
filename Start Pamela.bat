@@ -2,7 +2,7 @@
 rem Start Pamela: double-click this file. The first time, it also installs Pamela
 rem (a minute or so). It then opens Pamela in the browser. Leave this window open while
 rem you use Pamela: Exit, at the top right of the app, stops it and closes the window.
-rem Anything after the name is passed on, e.g. "Start Pamela.bat" --port 8001
+rem Anything after the name is passed on, e.g. "Start Pamela.bat" --port 8101
 setlocal
 title Pamela
 cd /d "%~dp0" 2>nul

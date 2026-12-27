@@ -43,7 +43,7 @@ that day's backup.
   right-click it and pick *Send to* > *Desktop (create shortcut)*.
 - **To update**, close Pamela and double-click **`Update Pamela.bat`**.
 - **If another program uses its port**, `Start Pamela.bat` says so: start it from PowerShell, in
-  the `pamela` folder, with `& '.\Start Pamela.bat' --port 8001`.
+  the `pamela` folder, with `& '.\Start Pamela.bat' --port 8101`.
 - **To look around with demo data** before logging your own, run
   `.venv\Scripts\python -m pamela.seed` in the `pamela` folder, after the first start.
 - **Your data** is in the `local` and `info` folders inside `pamela`. Updates don't touch them,
@@ -55,7 +55,7 @@ that day's backup.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 make install        # pip install -e ".[dev]"
-make serve          # http://127.0.0.1:8000 (auto-reloads on code changes)
+make serve          # http://127.0.0.1:8001 (auto-reloads on code changes)
 ```
 
 Or without `make`: `pamela` (options: `--open` to open it in the browser, `--reload`, `--host`,

@@ -10,7 +10,7 @@ install: ## Install dependencies
 	$(PYTHON) -m pip install -e ".[dev]"
 build: ## Build the library version
 	$(PYTHON) -m build
-serve: ## Run the web app on http://127.0.0.1:8000 (never imports on its own)
+serve: ## Run the web app on http://127.0.0.1:8001
 	$(PYTHON) -m pamela.web --reload
 seed: ## Fill an empty database with ~2 months of mock data, to look around
 	$(PYTHON) -m pamela.seed

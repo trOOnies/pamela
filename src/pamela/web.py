@@ -96,7 +96,7 @@ def serve(host: str, port: int) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="pamela", description="Run the Pamela web app.")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--reload", action="store_true", help="auto-reload on code changes")
     parser.add_argument("--open", action="store_true", help="open Pamela in the browser")
     args = parser.parse_args(argv)
@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> None:
     if owner == "other":
         raise SystemExit(
             f"Pamela did not start: another program is using port {args.port}.\n"
-            f"Start Pamela on another one, e.g. with --port {args.port + 1}."
+            f"Start Pamela on another one, e.g. with --port {args.port + 100}."
         )
 
     # The app answers to this address too (inherited by the reloader's worker).
