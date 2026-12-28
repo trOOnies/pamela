@@ -52,18 +52,19 @@ that day's backup.
 
 ### Linux (and WSL)
 
+You need [uv](https://docs.astral.sh/uv/). It installs the right Python for you.
+
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-make install        # pip install -e ".[dev]"
+make install        # uv sync
 make serve          # http://127.0.0.1:8000 (auto-reloads on code changes)
 ```
 
-Or without `make`: `pamela` (options: `--open` to open it in the browser, `--reload`, `--host`,
-`--port`).
+Or without `make`: `uv run pamela` (options: `--open` to open it in the browser, `--reload`,
+`--host`, `--port`).
 
 To look around before logging real data, run `make seed` first: it fills an empty
 database with about two months of mock foods, meals, activities and check-ins
-(`python -m pamela.seed --days N` for a different length). It refuses to touch a database
+(`uv run python -m pamela.seed --days N` for a different length). It refuses to touch a database
 that already has data; delete `local/pamela.sqlite3` to go back to an empty one.
 
 ### Both on the same computer
