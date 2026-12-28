@@ -234,11 +234,13 @@ and into the database.
 ## Development
 
 ```bash
-make test   # pytest with coverage
-make lint   # ruff
+make test     # pytest with coverage
+make lint     # ruff check --fix
+make format   # ruff format
+make check    # all of the above, without modifying files
 ```
 
-GitHub Actions runs both on Linux and Windows, with Python 3.10 and 3.13
+GitHub Actions runs them on Linux and Windows, with Python 3.10 and 3.13
 (`.github/workflows/tests.yml`). The `.bat` files are checked out with Windows line endings,
 which `cmd` needs, whatever the system (`.gitattributes`).
 
@@ -248,3 +250,7 @@ which `cmd` needs, whatever the system (`.gitattributes`).
   have run.
 - **Frontend**: the frontend is three files in `src/pamela/static/`. Edit them and reload
   the page.
+
+## License
+
+Pamela is free software under the [GNU General Public License v3.0](LICENSE) or any later version.

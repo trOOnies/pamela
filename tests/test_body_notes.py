@@ -125,7 +125,7 @@ def test_body_references_defaults_follow_gender(client):
     r = client.get("/api/body-references").json()
     assert r["gender_group"] == "other" and r["custom"] is False
     assert r["cutoffs"] == r["defaults"]["other"]
-    assert [b["key"] for b in r["brackets"]][0] == "underweight"
+    assert next(b["key"] for b in r["brackets"]) == "underweight"
     assert r["brackets"][0]["min_bmi"] is None and r["brackets"][-1]["max_bmi"] is None
     assert r["brackets"][1]["min_bmi"] == r["cutoffs"][0]
 
