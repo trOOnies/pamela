@@ -7,7 +7,7 @@ install: ## Install dependencies (needs uv: https://docs.astral.sh/uv/)
 	uv sync
 build: ## Build the library version
 	uv build
-serve: ## Run the web app on http://127.0.0.1:8000
+serve: ## Run the web app on http://127.0.0.1:8001
 	uv run python -m pamela.web --reload
 seed: ## Fill an empty database with ~2 months of mock data, to look around
 	uv run python -m pamela.seed
