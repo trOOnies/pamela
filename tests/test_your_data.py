@@ -27,8 +27,10 @@ def food(client, name, unit="g", **kw) -> dict:
 
 
 def log(client, food_id, quantity, day=D[1], meal="Breakfast", **kw) -> dict:
-    r = client.post("/api/entries", json={"day": day, "meal": meal, "food_id": food_id,
-                                          "quantity": quantity} | kw)
+    r = client.post(
+        "/api/entries",
+        json={"day": day, "meal": meal, "food_id": food_id, "quantity": quantity} | kw,
+    )
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -98,19 +100,18 @@ def test_the_danger_zone_keeps_a_copy_first(client, settings):
 
 def test_food_log_csv(client):
     oats = food(client, "Oats", brand="Acme", kcal=380, protein_g=13)
-    evil = food(client, "=HYPERLINK(\"http://x\")")
+    evil = food(client, '=HYPERLINK("http://x")')
     log(client, oats["id"], 50, meal="Dinner")
     log(client, oats["id"], 40, meal="Breakfast")
     log(client, evil["id"], 10, day=D[0], meal="Lunch", eaten_out=True)
-    client.post("/api/entries", json={"day": D[2], "meal": "Snack", "name": "Cookie",
-                                      "kcal": 90})
+    client.post("/api/entries", json={"day": D[2], "meal": "Snack", "name": "Cookie", "kcal": 90})
     got = rows(client.get("/api/export/food-log.csv"))
     # day by day, then meal by meal in the configured order
     assert [(r["day"], r["meal"], r["food"]) for r in got] == [
         (D[2], "Snack", "Cookie"),
         (D[1], "Breakfast", "Oats"),
         (D[1], "Dinner", "Oats"),
-        (D[0], "Lunch", "'=HYPERLINK(\"http://x\")"),  # never run as a formula
+        (D[0], "Lunch", '\'=HYPERLINK("http://x")'),  # never run as a formula
     ]
     breakfast = got[1]
     assert (breakfast["brand"], breakfast["quantity"], breakfast["unit"]) == ("Acme", "40.0", "g")
@@ -148,29 +149,49 @@ def breakfast(client) -> dict:
     oats = food(client, "Oats", kcal=380)
     milk = food(client, "Milk", "ml", kcal=60)
     log(client, oats["id"], 50)
-    client.post("/api/entries", json={"day": D[1], "meal": "Breakfast", "name": "Coffee",
-                                      "kcal": 5, "eaten_out": True})
-    sm = client.post("/api/saved-meals", json={
-        "name": "Porridge", "items": [{"food_id": oats["id"], "quantity": 40},
-                                      {"food_id": milk["id"], "quantity": 200}]}).json()
-    r = client.post("/api/entries/batch", json={
-        "day": D[1], "meal": "Breakfast", "saved_meal_id": sm["id"],
-        "items": [{"food_id": oats["id"], "quantity": 40},
-                  {"food_id": milk["id"], "quantity": 250}]})
+    client.post(
+        "/api/entries",
+        json={"day": D[1], "meal": "Breakfast", "name": "Coffee", "kcal": 5, "eaten_out": True},
+    )
+    sm = client.post(
+        "/api/saved-meals",
+        json={
+            "name": "Porridge",
+            "items": [
+                {"food_id": oats["id"], "quantity": 40},
+                {"food_id": milk["id"], "quantity": 200},
+            ],
+        },
+    ).json()
+    r = client.post(
+        "/api/entries/batch",
+        json={
+            "day": D[1],
+            "meal": "Breakfast",
+            "saved_meal_id": sm["id"],
+            "items": [
+                {"food_id": oats["id"], "quantity": 40},
+                {"food_id": milk["id"], "quantity": 250},
+            ],
+        },
+    )
     assert r.status_code == 201, r.text
     return {"oats": oats, "milk": milk, "meal": sm}
 
 
 def test_log_a_meal_again_today(client, breakfast):
     # what's in stock is taken from it, as when logging by hand
-    client.post("/api/groceries/carts", json={
-        "bought_on": D[3], "items": [{"food_id": breakfast["oats"]["id"], "quantity": 500}]})
+    client.post(
+        "/api/groceries/carts",
+        json={"bought_on": D[3], "items": [{"food_id": breakfast["oats"]["id"], "quantity": 500}]},
+    )
     r = client.post("/api/entries/copy", json={"from_day": D[1], "meal": "Breakfast"})
     assert r.status_code == 201, r.text
     copied = r.json()
     assert copied["left_out"] == []
-    got = [(e["day"], e["meal"], e["name"], e["quantity"], e["eaten_out"])
-           for e in copied["entries"]]
+    got = [
+        (e["day"], e["meal"], e["name"], e["quantity"], e["eaten_out"]) for e in copied["entries"]
+    ]
     assert got == [
         (D[0], "Breakfast", "Oats", 50, False),
         (D[0], "Breakfast", "Coffee", None, True),
@@ -203,13 +224,23 @@ def test_log_again_after_the_food_changed(client, breakfast):
 
 def test_meals_in_stock_are_left_out(client):
     pasta = food(client, "Pasta", kcal=350)
-    client.post("/api/groceries/carts", json={
-        "bought_on": D[5], "items": [{"food_id": pasta["id"], "quantity": 1000}]})
-    sm = client.post("/api/stocked-meals", json={
-        "name": "Lasagna", "made_on": D[3], "servings": 4,
-        "items": [{"food_id": pasta["id"], "quantity": 400}]}).json()
-    client.post(f"/api/stocked-meals/{sm['id']}/portions",
-                json={"day": D[1], "meal": "Lunch", "servings": 1})
+    client.post(
+        "/api/groceries/carts",
+        json={"bought_on": D[5], "items": [{"food_id": pasta["id"], "quantity": 1000}]},
+    )
+    sm = client.post(
+        "/api/stocked-meals",
+        json={
+            "name": "Lasagna",
+            "made_on": D[3],
+            "servings": 4,
+            "items": [{"food_id": pasta["id"], "quantity": 400}],
+        },
+    ).json()
+    client.post(
+        f"/api/stocked-meals/{sm['id']}/portions",
+        json={"day": D[1], "meal": "Lunch", "servings": 1},
+    )
     r = client.post("/api/entries/copy", json={"from_day": D[1], "meal": "Lunch"})
     assert r.status_code == 422
     assert "meals in stock" in r.json()["detail"]

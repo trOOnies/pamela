@@ -100,7 +100,12 @@ def test_profile(client):
 
     genders = [g["key"] for g in client.get("/api/vocab").json()["genders"]]
     assert genders == [
-        "male_cis", "female_cis", "male_trans", "female_trans", "other", "unspecified"
+        "male_cis",
+        "female_cis",
+        "male_trans",
+        "female_trans",
+        "other",
+        "unspecified",
     ]
 
 

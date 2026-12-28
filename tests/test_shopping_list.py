@@ -99,7 +99,10 @@ def test_things_that_arent_food(client, oats):
     assert r.status_code == 201, r.text
     soap = r.json()
     assert (soap["food_id"], soap["name"], soap["note"], soap["options"]) == (
-        None, "Dish soap", "lemon", []
+        None,
+        "Dish soap",
+        "lemon",
+        [],
     )
     # the same name (case and accents aside) is the same item
     again = client.post("/api/shopping-list", json={"name": "dish SOAP"}).json()
@@ -114,14 +117,13 @@ def test_things_that_arent_food(client, oats):
         json={"bought_on": TODAY, "items": [], "extras": [{"name": "dish soap", "price": 2}]},
     )
     assert r.status_code == 201, r.text
-    assert [it["name"] for it in client.get("/api/shopping-list").json()] == [
-        "Bags", "Rolled oats"
-    ]
+    assert [it["name"] for it in client.get("/api/shopping-list").json()] == ["Bags", "Rolled oats"]
     # editing it: only other items new to it cross things off
     cart_id = r.json()["id"]
     client.post("/api/shopping-list", json={"name": "Dish soap"})
     body = {"bought_on": TODAY, "items": [], "extras": [{"name": "Dish soap"}, {"name": "Bags"}]}
     assert client.put(f"/api/groceries/carts/{cart_id}", json=body).status_code == 200
     assert [it["name"] for it in client.get("/api/shopping-list").json()] == [
-        "Dish soap", "Rolled oats"
+        "Dish soap",
+        "Rolled oats",
     ]

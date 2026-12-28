@@ -13,8 +13,18 @@ def test_index_and_static_served(client):
     r = client.get("/")
     assert r.status_code == 200
     assert "<title>Pamela</title>" in r.text
-    views = ("day", "foods", "meals", "fridge", "stock", "carts", "history", "targets", "global",
-             "help")
+    views = (
+        "day",
+        "foods",
+        "meals",
+        "fridge",
+        "stock",
+        "carts",
+        "history",
+        "targets",
+        "global",
+        "help",
+    )
     for view in views:
         assert f'id="view-{view}"' in r.text
     skip = r.text.index('<a class="skip-link" href="#main">Skip to content</a>')
@@ -302,13 +312,21 @@ def test_activity_conditions_optional_and_ordered_by_time(client):
     plain = client.post("/api/activities", json=base).json()
     assert (plain["start_time"], plain["comfort"], plain["temp_c"]) == (None, None, None)
     full = base | {
-        "start_time": "07:30", "temp_c": -2.5, "humidity_pct": 80, "wind_kmh": 15, "comfort": 4,
+        "start_time": "07:30",
+        "temp_c": -2.5,
+        "humidity_pct": 80,
+        "wind_kmh": 15,
+        "comfort": 4,
     }
     r = client.post("/api/activities", json=full)
     assert r.status_code == 201, r.text
     a = r.json()
     assert (a["start_time"], a["temp_c"], a["humidity_pct"], a["wind_kmh"], a["comfort"]) == (
-        "07:30", -2.5, 80, 15, 4,
+        "07:30",
+        -2.5,
+        80,
+        15,
+        4,
     )
     later = client.post("/api/activities", json=base | {"start_time": "18:05"}).json()
     # timed ones first, by time; the untimed one last
@@ -341,7 +359,7 @@ def test_activity_conditions_validation(client, bad):
 
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
 def test_recent_use_window_is_local_days(client, oats, monkeypatch):
-    """"Used in the last 90 days" counts local days, like the rest of the app, not UTC
+    """ "Used in the last 90 days" counts local days, like the rest of the app, not UTC
     ones: the two differ by a day for part of every day, depending on the time zone."""
     # a zone whose date differs from UTC's right now (UTC+14 from 10:00 UTC, else UTC-12)
     utc_hour = dt.datetime.now(dt.timezone.utc).hour

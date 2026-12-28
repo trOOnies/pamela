@@ -86,6 +86,7 @@ def alcohol_kcal(abv_pct: float, ml: float = 100) -> float:
     """kcal from the ethanol in ``ml`` of a drink with ``abv_pct`` % alcohol by volume."""
     return round(ml * abv_pct / 100 * ETHANOL_G_PER_ML * KCAL_PER_G_ETHANOL, 1)
 
+
 # Suggested units; any other is fine too. "u" is one piece of a pack (an egg from
 # a carton, a cookie), "whole" one whole item (an apple).
 UNITS = ("g", "ml", "u", "whole", "slice", "serving", "cup", "tbsp")
@@ -106,6 +107,7 @@ def close_diet_tags(tags: set[str]) -> set[str]:
         if tag in out:
             out.update(DIET_IMPLIES[tag])
     return out
+
 
 # Overall mood on the common 5-point scale, plus optional feelings.
 MOODS = {1: "Awful", 2: "Bad", 3: "Okay", 4: "Good", 5: "Great"}
@@ -191,12 +193,13 @@ BMI_CUTOFFS = len(BODY_BRACKETS) - 1
 
 
 def gender_group(gender: str) -> str:
-    """"male", "female" or "other", for the weight references."""
+    """ "male", "female" or "other", for the weight references."""
     if gender.startswith("male"):
         return "male"
     if gender.startswith("female"):
         return "female"
     return "other"
+
 
 # Daily targets: key -> (label, unit, max). Values are positive integers.
 TARGETS = {
@@ -439,6 +442,7 @@ class SavedMealIn(_In):
     @classmethod
     def _unique_meals(cls, v: list[str]) -> list[str]:
         return list(dict.fromkeys(v))
+
     items: list[SavedMealItemIn] = Field(min_length=1, max_length=100)
     recipe: str = Field("", max_length=RECIPE_MAX, description="How to make it, as free text")
     place: MealPlace = Field("home", description=PLACE_DESC)
@@ -1231,14 +1235,12 @@ WIPE_TARGETS = {
     "fridge": ("Fridge sectors", "Every sector in Fridge. Foods and groceries stay"),
     "groceries": (
         "Groceries",
-        "Every cart, and all your stock with it (stocked meals too). Logged days stay as "
-        "they are",
+        "Every cart, and all your stock with it (stocked meals too). Logged days stay as they are",
     ),
     "reminders": ("Reminders", "Every reminder to eat a food or a meal"),
     "foods": (
         "Food catalog",
-        "Every food in Foods. Logged days keep their values; meals and groceries lose "
-        "those foods",
+        "Every food in Foods. Logged days keep their values; meals and groceries lose those foods",
     ),
 }
 

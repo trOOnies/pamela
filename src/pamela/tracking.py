@@ -87,9 +87,7 @@ STEP_CADENCE = 100
 STEP_MET = 3.5
 
 
-def steps_burn(
-    steps: int | None, covered: float, weight_kg: float
-) -> dict[str, float]:
+def steps_burn(steps: int | None, covered: float, weight_kg: float) -> dict[str, float]:
     """What a day's steps add to its activities. ``covered`` is how many of them the
     day's logged on-foot activities already account for (minutes x steps per minute):
     only the rest counts, so a logged walk isn't counted twice."""

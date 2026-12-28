@@ -434,9 +434,7 @@ def test_more_logged_on_foot_than_steps_adds_nothing(client):
         "/api/activities", json={"day": day, "type": "Running", "duration_min": 30, "kcal": 300}
     )
     d = client.get(f"/api/days/{day}").json()
-    assert d["steps_burn"] == {
-        "total": 4800, "estimated": True, "steps": 0, "min": 0, "kcal": 0
-    }
+    assert d["steps_burn"] == {"total": 4800, "estimated": True, "steps": 0, "min": 0, "kcal": 0}
     assert d["burned_kcal"] == 300 and d["active_min"] == 30
 
 

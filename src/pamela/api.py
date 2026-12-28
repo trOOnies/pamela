@@ -245,8 +245,13 @@ def _body_references(conn: sqlite3.Connection) -> dict:
         "custom": custom,
         "defaults": {k: list(v) for k, v in BMI_DEFAULTS.items()},
         "brackets": [
-            {"key": k, "label": label, "body_type": BODY_TYPES[group][i],
-             "min_bmi": bounds[i], "max_bmi": bounds[i + 1]}
+            {
+                "key": k,
+                "label": label,
+                "body_type": BODY_TYPES[group][i],
+                "min_bmi": bounds[i],
+                "max_bmi": bounds[i + 1],
+            }
             for i, (k, label) in enumerate(BODY_BRACKETS.items())
         ],
     }
@@ -471,9 +476,9 @@ def _meta_check(conn: sqlite3.Connection, food: FoodIn, food_id: int | None = No
     if food_id is None:
         return
     old = conn.execute("SELECT is_meta, unit FROM foods WHERE id = ?", (food_id,)).fetchone()
-    n = conn.execute(
-        "SELECT COUNT(*) AS n FROM foods WHERE meta_id = ?", (food_id,)
-    ).fetchone()["n"]
+    n = conn.execute("SELECT COUNT(*) AS n FROM foods WHERE meta_id = ?", (food_id,)).fetchone()[
+        "n"
+    ]
     if old["is_meta"] and n and (not food.is_meta or food.unit != old["unit"]):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -648,9 +653,12 @@ def unlink_meta_food(food_id: int, conn: Conn) -> dict:
 @router.put("/foods/{food_id}/favorite", response_model=Food)
 def favorite_food(food_id: int, body: FavoriteIn, conn: Conn) -> dict:
     """Favorites are listed first, in the Foods tab and in every food search."""
-    if conn.execute(
-        "UPDATE foods SET favorite = ? WHERE id = ?", (int(body.favorite), food_id)
-    ).rowcount == 0:
+    if (
+        conn.execute(
+            "UPDATE foods SET favorite = ? WHERE id = ?", (int(body.favorite), food_id)
+        ).rowcount
+        == 0
+    ):
         raise _not_found("food")
     return _food_row(conn, food_id)
 
@@ -839,9 +847,12 @@ def update_saved_meal(saved_meal_id: int, meal: SavedMealIn, conn: Conn) -> dict
 @router.put("/saved-meals/{saved_meal_id}/favorite", response_model=SavedMeal)
 def favorite_saved_meal(saved_meal_id: int, body: FavoriteIn, conn: Conn) -> dict:
     """Favorites are listed first, in the Meals tab and in the Day tab's meal picker."""
-    if conn.execute(
-        "UPDATE saved_meals SET favorite = ? WHERE id = ?", (int(body.favorite), saved_meal_id)
-    ).rowcount == 0:
+    if (
+        conn.execute(
+            "UPDATE saved_meals SET favorite = ? WHERE id = ?", (int(body.favorite), saved_meal_id)
+        ).rowcount
+        == 0
+    ):
         raise _not_found("meal")
     return _saved_meal(conn, saved_meal_id)
 
@@ -932,7 +943,14 @@ def _check_target(conn: sqlite3.Connection, r: ReminderIn) -> None:
 
 
 _REMINDER_FIELDS = (
-    "food_id", "saved_meal_id", "repeat", "every", "weekday", "month_day", "start_day", "note"
+    "food_id",
+    "saved_meal_id",
+    "repeat",
+    "every",
+    "weekday",
+    "month_day",
+    "start_day",
+    "note",
 )
 
 
@@ -1155,10 +1173,22 @@ def _copy_of(e: dict, day: dt.date) -> EntryIn:
     """A logged entry as it's logged again on ``day``: a catalog food by its current
     values, a quick add (or a food deleted since) with the macros it had."""
     if e["food_id"] is not None:
-        return EntryIn(day=day, meal=e["meal"], food_id=e["food_id"], quantity=e["quantity"],
-                       name=e["name"], eaten_out=bool(e["eaten_out"]))
-    return EntryIn(day=day, meal=e["meal"], name=e["name"], quantity=e["quantity"],
-                   eaten_out=bool(e["eaten_out"]), **{k: e[k] for k in MACRO_FIELDS})
+        return EntryIn(
+            day=day,
+            meal=e["meal"],
+            food_id=e["food_id"],
+            quantity=e["quantity"],
+            name=e["name"],
+            eaten_out=bool(e["eaten_out"]),
+        )
+    return EntryIn(
+        day=day,
+        meal=e["meal"],
+        name=e["name"],
+        quantity=e["quantity"],
+        eaten_out=bool(e["eaten_out"]),
+        **{k: e[k] for k in MACRO_FIELDS},
+    )
 
 
 @router.post("/entries/copy", response_model=CopiedMeal, status_code=status.HTTP_201_CREATED)
@@ -1187,8 +1217,13 @@ def copy_meal(body: CopyMealIn, conn: Conn, config: Config) -> dict:
             new_log = conn.execute(
                 "INSERT INTO meal_logs (day, meal, saved_meal_id, name, position) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (to_day, body.meal, ml["saved_meal_id"], ml["name"],
-                 _next_food_position(conn, to_day, body.meal)),
+                (
+                    to_day,
+                    body.meal,
+                    ml["saved_meal_id"],
+                    ml["name"],
+                    _next_food_position(conn, to_day, body.meal),
+                ),
             ).lastrowid
             logs[old_log] = (new_log, ml["saved_meal_id"])
         entry_id = _insert_entry(conn, _copy_of(e, body.to_day), config)
@@ -1503,9 +1538,7 @@ def _give_back(conn: sqlite3.Connection, where: str, params: tuple) -> None:
 def _give_back_entries(conn: sqlite3.Connection, where: str, params: tuple = ()) -> None:
     """Before deleting the entries matching ``where``: what they took from the Fridge's
     sectors goes back there (the rest of what they ate goes back to no sector)."""
-    _give_back(
-        conn, f"entry_id IN (SELECT id FROM food_entries WHERE {where})", params
-    )
+    _give_back(conn, f"entry_id IN (SELECT id FROM food_entries WHERE {where})", params)
 
 
 def _give_back_part(conn: sqlite3.Connection, owner: Owner, had: float, qty: float) -> None:
@@ -1594,9 +1627,7 @@ def _carts(conn: sqlite3.Connection, cart_id: int | None = None) -> list[dict]:
         )
     extras: dict[int, list[dict]] = {c["id"]: [] for c in carts}
     extra_where = "WHERE cart_id = ?" if cart_id is not None else ""
-    for x in conn.execute(
-        f"SELECT * FROM cart_extras {extra_where} ORDER BY position, id", params
-    ):
+    for x in conn.execute(f"SELECT * FROM cart_extras {extra_where} ORDER BY position, id", params):
         extras[x["cart_id"]].append(x)
     out = []
     for c in carts:
@@ -1639,9 +1670,7 @@ def _cart(conn: sqlite3.Connection, cart_id: int) -> dict:
 
 
 @router.get("/groceries", response_model=Groceries)
-def read_groceries(
-    conn: Conn, days: Annotated[int, Query(ge=1, le=MAX_HISTORY_DAYS)] = 30
-) -> dict:
+def read_groceries(conn: Conn, days: Annotated[int, Query(ge=1, le=MAX_HISTORY_DAYS)] = 30) -> dict:
     """Every food ever bought with what's left of it (foods that ran out have no
     lots), every cart, and what expired or others ate in the last ``days`` days."""
     lots = conn.execute(
@@ -2001,9 +2030,12 @@ def add_shopping(item: ShoppingItemIn, conn: Conn) -> dict:
 
 @router.put("/shopping-list/{item_id}", response_model=ShoppingItem)
 def update_shopping(item_id: int, body: ShoppingNoteIn, conn: Conn) -> dict:
-    if conn.execute(
-        "UPDATE shopping_items SET note = ? WHERE id = ?", (body.note, item_id)
-    ).rowcount == 0:
+    if (
+        conn.execute(
+            "UPDATE shopping_items SET note = ? WHERE id = ?", (body.note, item_id)
+        ).rowcount
+        == 0
+    ):
         raise _not_found("shopping list item")
     return _shopping_list(conn, item_id)[0]
 
@@ -2039,9 +2071,7 @@ def expire_lot(lot_id: int, body: ExpiredIn, conn: Conn) -> dict:
         raise HTTPException(UNPROCESSABLE, "nothing is left of it")
     qty = body.quantity if body.quantity is not None else left
     if qty > left + EPS:
-        raise HTTPException(
-            UNPROCESSABLE, f"only {left:g} {_lot_unit(conn, lot)} of it is left"
-        )
+        raise HTTPException(UNPROCESSABLE, f"only {left:g} {_lot_unit(conn, lot)} of it is left")
     conn.execute(
         "INSERT INTO stock_uses (lot_id, kind, day, quantity) VALUES (?, ?, ?, ?)",
         (lot_id, body.kind, body.day.isoformat(), min(qty, left)),
@@ -2137,9 +2167,10 @@ def _drop_empty_stocked_meals(conn: sqlite3.Connection) -> int:
 
 
 def _check_sector(conn: sqlite3.Connection, sector_id: int | None) -> None:
-    if sector_id is not None and not conn.execute(
-        "SELECT 1 FROM fridge_sectors WHERE id = ?", (sector_id,)
-    ).fetchone():
+    if (
+        sector_id is not None
+        and not conn.execute("SELECT 1 FROM fridge_sectors WHERE id = ?", (sector_id,)).fetchone()
+    ):
         raise HTTPException(UNPROCESSABLE, "sector not found")
 
 
@@ -2167,9 +2198,12 @@ def create_stocked_meal(meal: StockedMealIn, conn: Conn) -> dict:
         raise HTTPException(
             UNPROCESSABLE, f"pick which one of these meta foods you used: {', '.join(meta)}"
         )
-    if meal.saved_meal_id is not None and not conn.execute(
-        "SELECT 1 FROM saved_meals WHERE id = ?", (meal.saved_meal_id,)
-    ).fetchone():
+    if (
+        meal.saved_meal_id is not None
+        and not conn.execute(
+            "SELECT 1 FROM saved_meals WHERE id = ?", (meal.saved_meal_id,)
+        ).fetchone()
+    ):
         raise HTTPException(UNPROCESSABLE, "meal not found")
     _check_sector(conn, meal.sector_id)
     made_on = meal.made_on.isoformat()
@@ -2391,9 +2425,7 @@ def eat_stocked_meal(
 
 
 @router.put("/meal-logs/{meal_log_id}/portion", response_model=list[Entry])
-def update_portion(
-    meal_log_id: int, portion: PortionIn, conn: Conn, config: Config
-) -> list[dict]:
+def update_portion(meal_log_id: int, portion: PortionIn, conn: Conn, config: Config) -> list[dict]:
     """Changes what was eaten of a stocked meal: how many servings, and when. Moved to
     another day or meal, it goes after what's there; else it keeps its place."""
     log = conn.execute("SELECT * FROM meal_logs WHERE id = ?", (meal_log_id,)).fetchone()
@@ -3015,9 +3047,7 @@ def wipe(body: WipeIn, conn: Conn, request: Request) -> dict:
 @router.get("/days/{day}", response_model=Day)
 def read_day(day: dt.date, conn: Conn, config: Config) -> dict:
     iso = day.isoformat()
-    entries = conn.execute(
-        _ENTRY_SELECT + " WHERE e.day = ? " + _DAY_ORDER, (iso,)
-    ).fetchall()
+    entries = conn.execute(_ENTRY_SELECT + " WHERE e.day = ? " + _DAY_ORDER, (iso,)).fetchall()
     activities = conn.execute(
         "SELECT * FROM activities WHERE day = ? "
         # as sorted by hand; then by time of day when given, the rest as they were logged
@@ -3068,6 +3098,7 @@ def _steps_covered(conn: sqlite3.Connection, start: str, end: str) -> dict[str, 
 def read_history_baseline(conn: Conn, before: dt.date) -> dict:
     """The latest weight and body fat logged strictly before ``before``, on a day that
     counts in the statistics: what a period's latest values are compared with."""
+
     def last(col: str) -> dict | None:
         return conn.execute(
             f"SELECT day, {col} AS value FROM day_metrics WHERE {col} IS NOT NULL AND day < ? "
@@ -3131,8 +3162,7 @@ def _history_days(
         )
     }
     noted = {
-        r["day"]
-        for r in conn.execute("SELECT day FROM day_notes WHERE day BETWEEN ? AND ?", span)
+        r["day"] for r in conn.execute("SELECT day FROM day_notes WHERE day BETWEEN ? AND ?", span)
     }
     excluded = {
         r["day"]
@@ -3222,8 +3252,19 @@ def _csv(filename: str, header: list[str], rows) -> Response:
     )
 
 
-_LOG_COLUMNS = ("day", "meal", "food", "brand", "quantity", "unit", *MACRO_FIELDS,
-                *MICRO_FIELDS, "eaten_out", "logged_in", "from_stock")
+_LOG_COLUMNS = (
+    "day",
+    "meal",
+    "food",
+    "brand",
+    "quantity",
+    "unit",
+    *MACRO_FIELDS,
+    *MICRO_FIELDS,
+    "eaten_out",
+    "logged_in",
+    "from_stock",
+)
 _LOG_KEYS = tuple("name" if c == "food" else c for c in _LOG_COLUMNS)
 
 
@@ -3251,9 +3292,23 @@ def export_food_log(conn: Conn, config: Config) -> Response:
     )
 
 
-_HISTORY_COLUMNS = ("day", *MACRO_FIELDS, *MICRO_FIELDS, "foods_logged", "burned_kcal",
-                    "active_min", "steps", "steps_estimated", "sleep_h", "weight_kg",
-                    "body_fat_pct", "mood", "ailments", "note", "counted_in_statistics")
+_HISTORY_COLUMNS = (
+    "day",
+    *MACRO_FIELDS,
+    *MICRO_FIELDS,
+    "foods_logged",
+    "burned_kcal",
+    "active_min",
+    "steps",
+    "steps_estimated",
+    "sleep_h",
+    "weight_kg",
+    "body_fat_pct",
+    "mood",
+    "ailments",
+    "note",
+    "counted_in_statistics",
+)
 
 
 @router.get("/export/history.csv", tags=["data"])
@@ -3274,9 +3329,18 @@ def export_history(conn: Conn, config: Config) -> Response:
         [
             h.day.isoformat(),
             *(getattr(h, k) for k in (*MACRO_FIELDS, *MICRO_FIELDS)),
-            h.entry_count, h.burned_kcal, h.active_min, h.steps, h.steps_estimated,
-            None if h.sleep_min is None else h.sleep_min / 60, h.weight_kg, h.body_fat_pct,
-            h.mood, "; ".join(h.ailments), notes.get(h.day.isoformat(), ""), not h.excluded,
+            h.entry_count,
+            h.burned_kcal,
+            h.active_min,
+            h.steps,
+            h.steps_estimated,
+            None if h.sleep_min is None else h.sleep_min / 60,
+            h.weight_kg,
+            h.body_fat_pct,
+            h.mood,
+            "; ".join(h.ailments),
+            notes.get(h.day.isoformat(), ""),
+            not h.excluded,
         ]
         for h in days
     )

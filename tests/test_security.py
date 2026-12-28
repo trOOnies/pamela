@@ -16,8 +16,11 @@ from pamela.config import Settings
 
 LOCAL = "http://127.0.0.1:8000"
 # What a browser sends along with requests that other sites make it send.
-FROM_ANOTHER_SITE = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors",
-                     "Sec-Fetch-Dest": "image"}
+FROM_ANOTHER_SITE = {
+    "Sec-Fetch-Site": "cross-site",
+    "Sec-Fetch-Mode": "no-cors",
+    "Sec-Fetch-Dest": "image",
+}
 
 
 @pytest.fixture
@@ -61,8 +64,11 @@ def test_requests_other_sites_start_are_refused(app):
     with TestClient(app, base_url=LOCAL) as client:
         # an <img> or a form on another site: nothing happens
         assert client.get("/api/foods", headers=FROM_ANOTHER_SITE).status_code == 403
-        navigate_post = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate",
-                         "Sec-Fetch-Dest": "document"}
+        navigate_post = {
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        }
         assert client.post("/api/shutdown", headers=navigate_post).status_code == 403
         assert client.post("/exit", headers=navigate_post).status_code == 403
         r = client.post("/api/foods/1/unlink", headers=FROM_ANOTHER_SITE)
@@ -72,8 +78,11 @@ def test_requests_other_sites_start_are_refused(app):
         assert client.get("/api/foods", headers=same_site).status_code == 403
         assert app.state.exits == []
         # a plain link from elsewhere still opens Pamela
-        link = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate",
-                "Sec-Fetch-Dest": "document"}
+        link = {
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        }
         assert client.get("/", headers=link).status_code == 200
         # Pamela's own pages, what you open yourself, and tools without the headers
         own = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"}
@@ -82,8 +91,9 @@ def test_requests_other_sites_start_are_refused(app):
         assert client.get("/api/foods").status_code == 200
 
 
-@pytest.mark.parametrize("origin", ["https://evil.example", "http://127.0.0.1:9000", "null",
-                                    "http://[::1"])
+@pytest.mark.parametrize(
+    "origin", ["https://evil.example", "http://127.0.0.1:9000", "null", "http://[::1"]
+)
 def test_changes_without_sec_fetch_need_pamelas_origin(app, origin):
     """Browsers leave Sec-Fetch-* out at an address that isn't this computer's (--host)."""
     with TestClient(app, base_url=LOCAL) as client:
@@ -101,8 +111,11 @@ def test_exit_takes_a_post_only(app):
     with TestClient(app, base_url=LOCAL) as client:
         assert client.get("/exit").status_code == 405
         assert app.state.exits == []
-        own_form = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate",
-                    "Sec-Fetch-Dest": "document"}
+        own_form = {
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        }
         r = client.post("/exit", headers=own_form)
         assert r.status_code == 200
         assert app.state.exits == ["exit"]
@@ -114,9 +127,14 @@ def _sha256(text: str) -> str:
 
 def test_security_headers_on_every_response(app):
     with TestClient(app, base_url=LOCAL) as client:
-        for r in (client.get("/"), client.get("/static/app.js"), client.get("/api/config"),
-                  client.get("/docs"), client.get("/api/foods", headers=FROM_ANOTHER_SITE),
-                  client.get("/", headers={"Host": "evil.example"})):
+        for r in (
+            client.get("/"),
+            client.get("/static/app.js"),
+            client.get("/api/config"),
+            client.get("/docs"),
+            client.get("/api/foods", headers=FROM_ANOTHER_SITE),
+            client.get("/", headers={"Host": "evil.example"}),
+        ):
             for name, value in security.HEADERS.items():
                 assert r.headers[name] == value, (r.url, name)
             assert "frame-ancestors 'none'" in r.headers["content-security-policy"], r.url
@@ -129,8 +147,14 @@ def test_pages_only_run_their_own_scripts(app):
         exit_page = client.post("/exit")
     for r, template in ((index, "index.html"), (exit_page, "exit.html")):
         csp = r.headers["content-security-policy"]
-        for directive in ("default-src 'self'", "object-src 'none'", "base-uri 'none'",
-                          "frame-ancestors 'none'", "form-action 'self'", "connect-src 'self'"):
+        for directive in (
+            "default-src 'self'",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "frame-ancestors 'none'",
+            "form-action 'self'",
+            "connect-src 'self'",
+        ):
             assert directive in csp, (template, directive)
         script_src = re.search(r"script-src ([^;]*)", csp).group(1).split()
         assert "'unsafe-inline'" not in script_src
