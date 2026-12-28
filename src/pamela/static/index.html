@@ -11,6 +11,7 @@
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="#/"><img class="brand-logo" src="/static/pamela.svg" alt="" width="28" height="28">Pamela</a>
     <nav class="tabs" aria-label="Sections">
@@ -57,7 +58,7 @@
 
   <div id="banner" class="banner" role="alert" hidden></div>
 
-  <main>
+  <main id="main" tabindex="-1">
     <!-- Day ------------------------------------------------------------- -->
     <section id="view-day" class="view day-grid" hidden>
       <section class="expired-alert can-ignore" id="day-expiry-known" aria-label="Close to their expiry date" hidden></section>

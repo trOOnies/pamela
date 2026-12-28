@@ -215,6 +215,24 @@ function debounce(fn, ms) {
 function isEnter(e) {
   return e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
 }
+
+// closedby="any" (a click outside closes the dialog) for browsers without it (Safari). The press
+// has to start outside too, so selecting text past the edge doesn't close it.
+if (!("closedBy" in HTMLDialogElement.prototype)) {
+  const outside = (event) => {
+    const dialog = event.target;
+    if (!(dialog instanceof HTMLDialogElement) || dialog.getAttribute("closedby") !== "any") return false;
+    const box = dialog.getBoundingClientRect(); // a click on the backdrop targets the dialog too
+    return event.clientX < box.left || event.clientX > box.right
+      || event.clientY < box.top || event.clientY > box.bottom;
+  };
+  let pressedOutside = false;
+  document.addEventListener("pointerdown", (event) => { pressedOutside = outside(event); });
+  document.addEventListener("click", (event) => {
+    if (pressedOutside && outside(event)) event.target.close();
+  });
+}
+
 /** Looks like an EAN-8, UPC-A, EAN-13 or GTIN-14 barcode. */
 function isBarcode(q) {
   return /^(\d{8}|\d{12,14})$/.test(q.replace(/[\s-]/g, ""));
@@ -6734,6 +6752,10 @@ async function saveAndClose() {
 
 function wire() {
   window.addEventListener("hashchange", route);
+  $(".skip-link").addEventListener("click", (e) => {
+    e.preventDefault(); // the #hash is the router's: following the link would open the Day tab
+    $("#main").focus();
+  });
   $("#exit-btn").addEventListener("click", openExitDialog);
   $("#theme-btn").addEventListener("click", toggleTheme);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => labelThemeButton());

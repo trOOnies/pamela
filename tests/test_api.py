@@ -17,6 +17,8 @@ def test_index_and_static_served(client):
              "help")
     for view in views:
         assert f'id="view-{view}"' in r.text
+    skip = r.text.index('<a class="skip-link" href="#main">Skip to content</a>')
+    assert skip < r.text.index("<header") and '<main id="main" tabindex="-1">' in r.text
     js = client.get("/static/app.js")
     assert js.status_code == 200
     assert js.headers["cache-control"] == "no-cache"

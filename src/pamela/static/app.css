@@ -10,9 +10,10 @@
   --surface: light-dark(#fbfdf8, #151d12);
   --surface-2: light-dark(#e2edd5, #1e2919);
   --border: light-dark(#cad9ba, #2d3b27);
+  --input-border: light-dark(#788a6a, #64795a); /* the edge of a field, 3:1 on what it is on */
   --text: light-dark(#13200f, #ecf3e6);
   --text-2: light-dark(#475844, #b8c6b0);
-  --text-3: light-dark(#6f7f69, #88977f);
+  --text-3: light-dark(#5e6b59, #88977f);
   --accent: light-dark(#2f7d32, #6fbf62);
   --accent-text: light-dark(#ffffff, #0c1a0a);
   --accent-soft: light-dark(#d9eecf, #213a1c);
@@ -70,6 +71,13 @@ h2 { font-size: 1.1rem; }
 h3 { font-size: .95rem; color: var(--text-2); margin-bottom: 8px; }
 a { color: var(--accent); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The skip link: the first stop of the keyboard, shown only then */
+.skip-link {
+  position: absolute; top: .5rem; left: .5rem; z-index: 100; padding: .4rem .75rem; border-radius: 6px;
+  background: var(--accent); color: var(--accent-text); translate: 0 -200%;
+}
+.skip-link:focus-visible { translate: 0; }
+main:focus { outline: none; }  /* focused by the skip link, only to start the keyboard there */
 .n { text-align: right; font-variant-numeric: tabular-nums; }
 small { color: var(--text-3); font-weight: normal; }
 
@@ -130,10 +138,10 @@ small { color: var(--text-3); font-weight: normal; }
 input, select, button { font: inherit; color: inherit; }
 input, select {
   height: 34px; padding: 0 10px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--input-border); border-radius: 8px;
   min-width: 0;
 }
-input:focus-visible, select:focus-visible, button:focus-visible, .seg input:focus-visible + span {
+:focus-visible, .seg input:focus-visible + span, .tag-pick input:focus-visible + span {
   outline: 2px solid var(--accent); outline-offset: 1px;
 }
 input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
@@ -372,7 +380,6 @@ td > .tags { display: flex; margin-top: 3px; }
 .tag-pick span::before { content: ""; width: 12px; height: 12px; border-radius: 4px; border: 1.5px solid currentColor; box-sizing: border-box; }
 .tag-pick input:checked + span { background: var(--tb); border-color: var(--tc); color: var(--tc); font-weight: 600; }
 .tag-pick input:checked + span::before { background: currentColor; box-shadow: inset 0 0 0 2px var(--tb); }
-.tag-pick input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* --- meal draft & item tables ------------------------------------ */
 .draft {
@@ -813,9 +820,8 @@ kbd {
 .body-sub { font-size: .82rem; color: var(--text-2); padding-bottom: 8px; font-variant-numeric: tabular-nums; }
 .notes-card textarea {
   width: 100%; min-height: 88px; resize: vertical; padding: 8px 10px; font: inherit; color: inherit;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--input-border); border-radius: 8px;
 }
-.notes-card textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .notes-foot { display: flex; justify-content: space-between; margin-top: 4px; font-size: .78rem; color: var(--text-3); }
 
 /* --- profile -------------------------------------------------------------- */
@@ -1162,9 +1168,8 @@ body:not([data-view="day"]) .daynav { visibility: hidden; }
 /* --- meals: recipe and what's in stock ---------------------------------------- */
 .recipe-field textarea {
   width: 100%; min-height: 110px; resize: vertical; padding: 8px 10px; font: inherit; color: inherit;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--input-border); border-radius: 8px;
 }
-.recipe-field textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sm-avail { font-size: .85rem; padding: 4px 8px; border-radius: 6px; background: var(--surface-2); color: var(--text-2); }
 .sm-avail.ok { background: var(--accent-soft); color: var(--text); }
 .sm-avail.short { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); color: var(--text); }
@@ -1295,3 +1300,23 @@ tr.unpicked td[data-k] { color: var(--text-3); font-style: italic; }
 #move-mode[hidden], #move-unit[hidden] { display: none; }
 #move-mode span { padding: 3px 8px; }
 #keep-dialog .keep-eat[hidden] { display: none; }
+
+/* Forced colors (e.g. Windows High Contrast): the system's colors replace the backgrounds, so what
+   only a background shows here (the option picked, how full a bar is) gets the system's highlight.
+   The colors that tell the macros apart stay. */
+@media (forced-colors: active) {
+  .tabs a[aria-current="page"], .nav-group.current .nav-trigger, .help-index a[aria-current="location"],
+  .seg input:checked + span, .tag-pick input:checked + span, .suggest li[aria-selected="true"],
+  .grip[aria-pressed="true"], .chip[aria-pressed="true"], .tag-chip[aria-pressed="true"],
+  #hide-tags[aria-pressed="true"], .mood[aria-checked="true"] {
+    background: Highlight; color: HighlightText; forced-color-adjust: none;
+  }
+  .log-table tr.selected, .foods-table tr.selected, .act-list li.selected, .refs-table tr.current {
+    outline: 2px solid Highlight; outline-offset: -2px;
+  }
+  .meter, .split-bar, .bal-meter { outline: 1px solid CanvasText; }
+  .meter > span, .split-bar > span, .bal-meter > span, .macro-row .lbl b::before,
+  .split-legend b::before, .charts h3::before { forced-color-adjust: none; }
+  .split-bar > i, .bal-meter::after { background: CanvasText; }
+  .skip-link:focus-visible { outline: 2px solid Highlight; }
+}
