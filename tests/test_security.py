@@ -82,6 +82,20 @@ def test_requests_other_sites_start_are_refused(app):
         assert client.get("/api/foods").status_code == 200
 
 
+@pytest.mark.parametrize("origin", ["https://evil.example", "http://127.0.0.1:9000", "null",
+                                    "http://[::1"])
+def test_changes_without_sec_fetch_need_pamelas_origin(app, origin):
+    """Browsers leave Sec-Fetch-* out at an address that isn't this computer's (--host)."""
+    with TestClient(app, base_url=LOCAL) as client:
+        assert client.post("/exit", headers={"Origin": origin}).status_code == 403
+        assert client.post("/api/shutdown", headers={"Origin": origin}).status_code == 403
+        assert app.state.exits == []
+        assert client.get("/", headers={"Origin": origin}).status_code == 200
+        assert client.post("/exit", headers={"Origin": LOCAL}).status_code == 200
+        assert client.post("/api/shutdown").status_code == 202  # like curl
+        assert app.state.exits == ["exit", "exit"]
+
+
 def test_exit_takes_a_post_only(app):
     """A link, an image or a prefetch of /exit must never stop the server."""
     with TestClient(app, base_url=LOCAL) as client:
@@ -101,9 +115,11 @@ def _sha256(text: str) -> str:
 def test_security_headers_on_every_response(app):
     with TestClient(app, base_url=LOCAL) as client:
         for r in (client.get("/"), client.get("/static/app.js"), client.get("/api/config"),
-                  client.get("/api/foods", headers=FROM_ANOTHER_SITE)):
+                  client.get("/docs"), client.get("/api/foods", headers=FROM_ANOTHER_SITE),
+                  client.get("/", headers={"Host": "evil.example"})):
             for name, value in security.HEADERS.items():
                 assert r.headers[name] == value, (r.url, name)
+            assert "frame-ancestors 'none'" in r.headers["content-security-policy"], r.url
             assert "Sec-Fetch-Site" in r.headers["vary"]
 
 
@@ -126,9 +142,9 @@ def test_pages_only_run_their_own_scripts(app):
         assert security.script_hashes((STATIC_DIR / template).read_text("utf-8")) == [
             _sha256(s) for s in inline
         ]
-    # the API docs load Swagger from a CDN: no CSP there
+    # the API docs load Swagger from a CDN: only framing is refused there
     with TestClient(app, base_url=LOCAL) as client:
-        assert "content-security-policy" not in client.get("/docs").headers
+        assert client.get("/docs").headers["content-security-policy"] == security.NO_FRAMES
 
 
 def test_barcode_answer_size_is_capped(monkeypatch):

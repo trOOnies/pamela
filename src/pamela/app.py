@@ -175,12 +175,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Only this machine's names as the host, nothing another site starts, and
         headers that keep the app from being framed, sniffed or embedded."""
         if not security.host_allowed(request.headers.get("host", ""), settings.allowed_hosts):
-            return PlainTextResponse(
+            response = PlainTextResponse(
                 "Pamela only answers to this computer's own names (like localhost). "
                 "To reach it by another name, add it to PAMELA_ALLOWED_HOSTS.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
-        if security.cross_site_refused(request.method, request.headers):
+        elif security.cross_site_refused(request.method, request.headers):
             response = PlainTextResponse(
                 "Pamela doesn't take requests started by other websites.",
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -188,6 +188,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else:
             response = await call_next(request)
         response.headers.update(security.HEADERS)
+        response.headers.setdefault("Content-Security-Policy", security.NO_FRAMES)
         response.headers.add_vary_header("Sec-Fetch-Site")
         return response
 

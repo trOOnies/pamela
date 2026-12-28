@@ -7,7 +7,8 @@ machine. A page from anywhere else can still make your browser send requests her
   name you allowed): DNS rebinding points an attacker's own domain at 127.0.0.1 to read
   and change your data, and that domain is what its requests carry as their host;
 - requests that another site starts (a form, an image, a script's fetch) are refused, by
-  their ``Sec-Fetch-*`` headers; following a plain link here still works;
+  their ``Sec-Fetch-*`` headers or, without those, their ``Origin``; following a plain link
+  here still works;
 - responses carry headers that keep the app from being framed, sniffed or embedded, and
   pages a Content-Security-Policy that only runs Pamela's own scripts.
 """
@@ -29,12 +30,16 @@ WILDCARD_BINDS = ("", "0.0.0.0", "::")
 HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    # A local app has nothing to tell the sites it links to (Open Food Facts…).
-    "Referrer-Policy": "no-referrer",
+    # A local app has nothing to tell the sites it links to (Open Food Facts…). Not
+    # "no-referrer": Pamela's own forms (Exit) would then carry "Origin: null".
+    "Referrer-Policy": "same-origin",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
+
+# The policy of every response without one of its own (see content_security_policy).
+NO_FRAMES = "frame-ancestors 'none'"
 
 # Inline scripts as written in Pamela's own pages (no attributes); external ones load
 # from 'self'.
@@ -54,15 +59,26 @@ def host_allowed(host_header: str, allowed: Iterable[str]) -> bool:
 
 
 def cross_site_refused(method: str, headers) -> bool:
-    """Whether another site started this request (Fetch Metadata).
+    """Whether another site started this request (Fetch Metadata, else ``Origin``).
 
     Allowed: Pamela's own pages (``same-origin``), what you open yourself (``none``: the
     address bar, a bookmark), and plain links from elsewhere (a GET navigation to a
     document). Refused: anything else another site makes the browser send, including
-    other ports of localhost, which count as the ``same-site``. Browsers too old to send
-    the headers, and tools like curl, aren't checked."""
+    other ports of localhost, which count as the ``same-site``.
+
+    Browsers only send those headers to this computer's own names or over HTTPS. At another
+    address (with ``--host``), a change must come from Pamela's own ``Origin``. Tools like
+    curl send neither, and are let through."""
     site = headers.get("sec-fetch-site")
-    if site is None or site in ("same-origin", "none"):
+    if site is None:
+        origin = headers.get("origin")
+        if origin is None or method in ("GET", "HEAD", "OPTIONS"):
+            return False
+        try:
+            return urlsplit(origin).netloc.lower() != headers.get("host", "").lower()
+        except ValueError:  # e.g. a malformed IPv6 literal
+            return True
+    if site in ("same-origin", "none"):
         return False
     return not (
         method in ("GET", "HEAD")
