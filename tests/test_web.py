@@ -12,7 +12,7 @@ import pytest
 
 from pamela import app as app_module
 from pamela import web
-from pamela.security import HOST_ENV
+from pamela.config import HOST_ENV
 
 
 @pytest.fixture
@@ -223,7 +223,7 @@ def test_opens_the_browser_once_up(monkeypatch):
     [
         ("127.0.0.1", "http://127.0.0.1:80"),
         ("0.0.0.0", "http://127.0.0.1:80"),
-        ("::", "http://127.0.0.1:80"),
+        ("::", "http://[::1]:80"),
         ("[::1]", "http://[::1]:80"),
         ("localhost", "http://localhost:80"),
     ],

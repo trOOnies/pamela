@@ -29,7 +29,7 @@ def test_favorite_foods_come_first_and_survive_edits(client):
         ]
         is False
     )
-    assert [f["name"] for f in client.get("/api/foods").json()][0] == "Apple"
+    assert next(f["name"] for f in client.get("/api/foods").json()) == "Apple"
     assert client.put("/api/foods/999/favorite", json={"favorite": True}).status_code == 404
     assert client.put(f"/api/foods/{apple['id']}/favorite", json={}).status_code == 422
 

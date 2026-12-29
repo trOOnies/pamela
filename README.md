@@ -52,18 +52,19 @@ that day's backup.
 
 ### Linux (and WSL)
 
+You need [uv](https://docs.astral.sh/uv/). It installs the right Python for you.
+
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-make install        # pip install -e ".[dev]"
+make install        # uv sync
 make serve          # http://127.0.0.1:8001 (auto-reloads on code changes)
 ```
 
-Or without `make`: `pamela` (options: `--open` to open it in the browser, `--reload`, `--host`,
-`--port`).
+Or without `make`: `uv run pamela` (options: `--open` to open it in the browser, `--reload`,
+`--host`, `--port`).
 
 To look around before logging real data, run `make seed` first: it fills an empty
 database with about two months of mock foods, meals, activities and check-ins
-(`python -m pamela.seed --days N` for a different length). It refuses to touch a database
+(`uv run python -m pamela.seed --days N` for a different length). It refuses to touch a database
 that already has data; delete `local/pamela.sqlite3` to go back to an empty one.
 
 ### Both on the same computer
@@ -198,12 +199,9 @@ You can point them somewhere else with the `PAMELA_LOCAL_DIR` / `PAMELA_INFO_DIR
 
 *Settings › Global › Your data* downloads a backup (the whole database, one file) and the food
 log or the daily history as CSV files. Pamela also keeps copies in `local/backups/`: one per day
-for the last 14 days you used it (`pamela-YYYY-MM-DD.sqlite3`, written when it first starts and
-again when it closes) and one right before the Danger Zone deletes anything (`before-delete-…`, the
-last 5). Closing its window instead of leaving with the exit button may leave that day's copy
-without what you did since the start. To go back to a copy, close Pamela, delete
-`pamela.sqlite3-wal` and `pamela.sqlite3-shm` if they are there, and put it in place of
-`local/pamela.sqlite3`.
+for the last 14 days (`pamela-YYYY-MM-DD.sqlite3`, written when it closes) and one right before
+the Danger Zone deletes anything (`before-delete-…`, the last 5). To go back to a copy, close
+Pamela and put it in place of `local/pamela.sqlite3`.
 
 ### Security
 
@@ -236,11 +234,13 @@ and into the database.
 ## Development
 
 ```bash
-make test   # pytest with coverage
-make lint   # ruff
+make test     # pytest with coverage
+make lint     # ruff check --fix
+make format   # ruff format
+make check    # all of the above, without modifying files
 ```
 
-GitHub Actions runs both on Linux and Windows, with Python 3.10 and 3.13
+GitHub Actions runs them on Linux and Windows, with Python 3.10 and 3.13
 (`.github/workflows/tests.yml`). The `.bat` files are checked out with Windows line endings,
 which `cmd` needs, whatever the system (`.gitattributes`).
 
@@ -250,3 +250,7 @@ which `cmd` needs, whatever the system (`.gitattributes`).
   have run.
 - **Frontend**: the frontend is three files in `src/pamela/static/`. Edit them and reload
   the page.
+
+## License
+
+Pamela is free software under the [GNU General Public License v3.0](LICENSE) or any later version.

@@ -227,7 +227,7 @@ def test_purchases_become_carts(tmp_path):
     assert conn.execute("SELECT lot_id FROM stock_uses").fetchone()["lot_id"] == 5
     # deleting a cart takes its items and their uses with it
     conn.execute("DELETE FROM carts WHERE id = ?", (lots[5]["cart_id"],))
-    assert set(r["id"] for r in conn.execute("SELECT id FROM stock_lots")) == {7, 8}
+    assert {r["id"] for r in conn.execute("SELECT id FROM stock_lots")} == {7, 8}
     assert conn.execute("SELECT COUNT(*) AS n FROM stock_uses").fetchone()["n"] == 0
     conn.close()
 

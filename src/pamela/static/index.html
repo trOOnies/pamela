@@ -11,6 +11,7 @@
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="#/"><img class="brand-logo" src="/static/pamela.svg" alt="" width="28" height="28">Pamela</a>
     <nav class="tabs" aria-label="Sections">
@@ -57,7 +58,7 @@
 
   <div id="banner" class="banner" role="alert" hidden></div>
 
-  <main>
+  <main id="main" tabindex="-1">
     <!-- Day ------------------------------------------------------------- -->
     <section id="view-day" class="view day-grid" hidden>
       <section class="expired-alert can-ignore" id="day-expiry-known" aria-label="Close to their expiry date" hidden></section>
@@ -829,7 +830,7 @@
           <a class="btn" href="/api/export/history.csv" download>Daily history <small>(CSV)</small></a>
         </div>
         <p class="hint">Pamela also keeps copies in <code>local/backups/</code>: one for each of the
-          last 14 days (written when it starts and again when it closes) and one right before anything is deleted in the
+          last 14 days (written when it closes) and one right before anything is deleted in the
           Danger Zone. To go back to one, close Pamela and put it in place of
           <code>local/pamela.sqlite3</code>.</p>
       </section>
@@ -1451,7 +1452,7 @@
             That's the place to see what's new, report a problem or suggest an idea.</p>
           <p>⚖️ It's released under the
             <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU General Public License, version 3</a>
-            (GPL-3.0). In short, you're free to use Pamela, study how it works, change it and share
+            or any later one (GPL-3.0-or-later). In short, you're free to use Pamela, study how it works, change it and share
             it. If you share it, or a version you've changed, it has to stay under the same license
             and come with its source code. The full text is in the <code>LICENSE</code> file in the
             repository.</p>

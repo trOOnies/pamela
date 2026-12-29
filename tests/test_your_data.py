@@ -1,4 +1,4 @@
-"""Your data: a backup to download, a copy before the Danger Zone, CSV
+"""Your data: a backup to download, a copy on closing and before the Danger Zone, CSV
 exports; and logging a meal of another day again."""
 
 from __future__ import annotations
@@ -10,7 +10,12 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from fastapi.testclient import TestClient
 
+from pamela import db
+from pamela.app import create_app
+
+LOCAL = "http://127.0.0.1:8000"
 TODAY = dt.date.today()
 D = [(TODAY - dt.timedelta(days=n)).isoformat() for n in range(10)]  # D[0] = today
 
@@ -51,6 +56,30 @@ def test_download_a_backup(client, tmp_path):
     with closing(sqlite3.connect(copy)) as conn:  # a whole database on its own
         assert conn.execute("SELECT name FROM foods").fetchall() == [("Maní tostado",)]
         assert conn.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+
+
+def test_closing_keeps_a_copy_of_the_day(settings):
+    with TestClient(create_app(settings), base_url=LOCAL) as client:
+        food(client, "Oats")
+    copy = settings.backups_dir / f"pamela-{TODAY.isoformat()}.sqlite3"
+    with closing(sqlite3.connect(copy)) as conn:
+        assert conn.execute("SELECT name FROM foods").fetchall() == [("Oats",)]
+    # closing again the same day replaces it
+    with TestClient(create_app(settings), base_url=LOCAL) as client:
+        food(client, "Rice")
+    with closing(sqlite3.connect(copy)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM foods").fetchone() == (2,)
+    assert [p.name for p in settings.backups_dir.iterdir()] == [copy.name]
+
+
+def test_only_the_latest_days_are_kept(settings, client):
+    folder = settings.backups_dir
+    days = [TODAY - dt.timedelta(days=n) for n in range(5, -1, -1)]  # oldest first
+    for day in days:
+        db.daily_backup(settings.db_path, folder, day, keep=3)
+    assert sorted(p.name for p in folder.iterdir()) == [
+        f"pamela-{d.isoformat()}.sqlite3" for d in days[-3:]
+    ]
 
 
 def test_the_danger_zone_keeps_a_copy_first(client, settings):

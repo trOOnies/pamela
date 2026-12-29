@@ -17,7 +17,8 @@ from http.client import HTTPException
 import uvicorn
 
 from .app import SUPERVISOR_PID_ENV, create_app
-from .security import ALLOWED_HOSTS_ENV, HOST_ENV, WILDCARD_BINDS
+from .config import ALLOWED_HOSTS_ENV, HOST_ENV
+from .security import WILDCARD_BINDS
 
 WAIT_FOR_SERVER_S = 60  # how long --open waits for the server before giving up
 
@@ -25,7 +26,7 @@ WAIT_FOR_SERVER_S = 60  # how long --open waits for the server before giving up
 def local_host(host: str) -> str:
     """The host to reach Pamela at from this computer: itself when bound to every address."""
     host = host.strip("[]")
-    return "127.0.0.1" if host in WILDCARD_BINDS else host
+    return {"0.0.0.0": "127.0.0.1", "": "127.0.0.1", "::": "::1"}.get(host, host)
 
 
 def browser_url(host: str, port: int) -> str:
